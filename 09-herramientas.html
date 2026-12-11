@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Herramientas y binarios · Go · Go</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Go, el lenguaje que Google diseñó para servicios de red e infraestructura: simple a propósito, con errores como valores, interfaces implícitas y concurrencia con goroutines y canales, explicada con animaciones.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="herramientas">
+<header class="topbar"><a class="brand" href="index.html"><b>Go</b></a><span class="eyebrow">Curso visual e interactivo · Desarrollo de software</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 09 DE 10</span><h1>Herramientas, módulos y binarios</h1><p class="lede">El verificador de Gonzalo Zambrano ya revisa los cinco servicios de Tienda Ejemplo a la vez, con un plazo y con pruebas. Ahora falta lo que decide si un programa se queda en una sola máquina o llega a todo el equipo: que se compile igual en todas partes, que nadie discuta cómo se escribe, que las dependencias no cambien solas y que instalarlo sea copiar un archivo. Este capítulo recorre las herramientas que vienen con Go: los módulos y la selección de versión mínima, `go fmt` y `go vet`, la estructura de un proyecto con `cmd/` e `internal/`, `go build`, la compilación cruzada y las imágenes de contenedor mínimas. Al final, el verificador queda como un programa de línea de comandos de verdad: `cmd/verificador`.</p></header>
+<section><h2>Módulos: <code>go.mod</code>, <code>go.sum</code> y la selección de versión mínima</h2><div class="prose"><p>Gonzalo Zambrano, el ingeniero de plataforma de Tienda Ejemplo, quiere dejar el verificador en el repositorio del equipo, y que cualquiera lo compile y obtenga exactamente lo mismo. Con Python eso exige un <code>requirements.txt</code> bien fijado, y con JavaScript un <code>package-lock.json</code> que nadie debe borrar. Go lo resuelve de otra manera, y lo primero que hay que mirar es el archivo que ya tiene el proyecto: <code>go.mod</code>.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en dos amigos que van a la panadería. Uno anota «necesito al menos 2 kilos de harina» y el otro «necesito al menos 3». La panadería hoy tiene 10 kilos, pero nadie los pidió: se compran 3, la más alta de las cantidades <b>pedidas</b>. Si mañana la panadería recibe más harina, la compra de ustedes no cambia sola. Eso es la <b>selección de versión mínima</b> (<i>minimal version selection</i>, MVS) de Go: entre todas las versiones que piden tus dependencias, se usa la más alta de las pedidas, y nunca «la más nueva que exista hoy».</p></div><div class="prose"><p>Un <b>módulo</b> (<i>module</i>) es un conjunto de paquetes que se versionan y se publican juntos, y el archivo <code>go.mod</code>, en su raíz, lo describe. El del verificador tiene tres líneas:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">module git.tienda.ejemplo.com/plataforma/verificador</span>
+<span class="ln"></span>
+<span class="ln">go 1.25</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La primera línea es el <b>nombre del módulo</b>, que es también el prefijo con el que se importan sus paquetes (<code>git.tienda.ejemplo.com/plataforma/verificador/servicios</code>) y, por convención, la dirección donde vive el código. La segunda es la <b>versión mínima de Go</b> que el módulo necesita: desde Go 1.21 es un requisito de verdad, y si tu <code>go</code> es más viejo, descarga la herramienta adecuada (el comportamiento se llama <i>toolchain</i>, cadena de herramientas, y se controla con la variable <code>GOTOOLCHAIN</code>). Los módulos nacieron en Go 1.11 (2018) y son el modo por omisión desde Go 1.16.</p><p>Este proyecto no usa más que la biblioteca estándar, así que <code>go.mod</code> no tiene ninguna línea <code>require</code>. Si algún día el verificador usara dos bibliotecas, <code>go get</code> las agregaría. Imagina, con módulos inventados, que usara <code>ejemplo.com/reintentos</code> (reintenta una llamada que falla) y <code>ejemplo.com/metricas</code> (mide tiempos). Cada una, a su vez, depende de una tercera, <code>ejemplo.com/codec</code>. El grafo se ve así, y la regla de la analogía se aplica a cada módulo:</p></div><figure class="fig fig-esquema" id="09-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 400" style="min-width:740px" role="img" aria-label="El grafo de módulos y la selección de versión mínima. A la izquierda, el módulo del verificador pide dos bibliotecas: reintentos en la versión 1.2.0 y metricas en la versión 1.1.0. Reintentos 1.2.0 necesita codec 1.3.0 como mínimo, y metricas 1.1.0 necesita codec 1.2.0 como mínimo. A la derecha, el módulo codec: Go elige la más alta de las versiones pedidas, la 1.3.0. Abajo, las versiones publicadas de codec, de 1.0.0 a 1.4.0: la 1.3.0 está marcada como la elegida y la 1.4.0 queda sin usar porque nadie la pide.">
+<defs>
+<marker id="f09d1-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<text x="20" y="28" class="t t-xs t-m" text-anchor="start">LO QUE PIDE CADA MÓDULO (go.mod)</text>
+<rect x="20" y="130" width="200" height="76" rx="10" class="d-casa" />
+<text x="120" y="158" class="t t-b k-casa" text-anchor="middle">verificador</text>
+<text x="120" y="176" class="t t-s t-m" text-anchor="middle">tu módulo</text>
+<text x="120" y="194" class="t t-xs t-m" text-anchor="middle">go.mod</text>
+<rect x="340" y="46" width="200" height="64" rx="10" class="c-tra" />
+<text x="440" y="74" class="t t-b t-mono k-tra" text-anchor="middle">reintentos</text>
+<text x="440" y="94" class="t t-s t-mono t-m" text-anchor="middle">v1.2.0</text>
+<rect x="340" y="226" width="200" height="64" rx="10" class="c-tra" />
+<text x="440" y="254" class="t t-b t-mono k-tra" text-anchor="middle">metricas</text>
+<text x="440" y="274" class="t t-s t-mono t-m" text-anchor="middle">v1.1.0</text>
+<rect x="660" y="130" width="220" height="76" rx="10" class="c-red" />
+<text x="770" y="158" class="t t-b t-mono k-red" text-anchor="middle">codec</text>
+<text x="770" y="180" class="t t-s k-red" text-anchor="middle">gana la v1.3.0</text>
+<text x="770" y="196" class="t t-xs t-m" text-anchor="middle">LA MÁS ALTA DE LAS PEDIDAS</text>
+<path d="M220 150C270 150 290 100 340 84" class="ln" marker-end="url(#f09d1-a)"/>
+<path d="M220 188C270 188 290 238 340 252" class="ln" marker-end="url(#f09d1-a)"/>
+<text x="268" y="112" class="t t-xs t-m" text-anchor="middle">require</text>
+<text x="268" y="236" class="t t-xs t-m" text-anchor="middle">require</text>
+<path d="M540 84C610 90 640 130 660 148" class="ln" marker-end="url(#f09d1-a)"/>
+<path d="M540 254C610 248 640 208 660 190" class="ln" marker-end="url(#f09d1-a)"/>
+<text x="620" y="82" class="t t-s t-mono t-m" text-anchor="middle">pide v1.3.0</text>
+<text x="620" y="276" class="t t-s t-mono t-m" text-anchor="middle">pide v1.2.0</text>
+<text x="20" y="334" class="t t-xs t-m" text-anchor="start">VERSIONES PUBLICADAS DE codec</text>
+<rect x="230" y="318" width="100" height="40" rx="8" class="caja" />
+<text x="280" y="343" class="t t-s t-mono t-m" text-anchor="middle">v1.0.0</text>
+<rect x="340" y="318" width="100" height="40" rx="8" class="caja" />
+<text x="390" y="343" class="t t-s t-mono t-m" text-anchor="middle">v1.1.0</text>
+<rect x="450" y="318" width="100" height="40" rx="8" class="caja" />
+<text x="500" y="343" class="t t-s t-mono t-m" text-anchor="middle">v1.2.0</text>
+<rect x="560" y="318" width="100" height="40" rx="8" class="c-red" />
+<text x="610" y="343" class="t t-s t-b t-mono k-red" text-anchor="middle">v1.3.0 ✔</text>
+<rect x="670" y="318" width="100" height="40" rx="8" class="caja" stroke-dasharray="5 4"/>
+<text x="720" y="343" class="t t-s t-mono t-m" text-anchor="middle">v1.4.0</text>
+<text x="720" y="378" class="t t-xs t-m" text-anchor="middle">nadie la pide: no se usa</text>
+<text x="610" y="378" class="t t-xs t-m" text-anchor="middle">elegida</text>
+</svg></div><figcaption><b>El grafo de módulos y la selección de versión mínima.</b> A la izquierda, tu módulo pide <code>reintentos</code> en la versión 1.2.0 y <code>metricas</code> en la 1.1.0. Cada una declara en su propio <code>go.mod</code> qué versión mínima de <code>codec</code> necesita: la 1.3.0 y la 1.2.0. A la derecha, Go elige para <code>codec</code> la más alta de las pedidas, la 1.3.0. Abajo, las versiones publicadas: la 1.4.0 existe pero nadie la pide, así que no se usa. La compilación no cambia sola porque salga una versión nueva.</figcaption></figure><div class="prose"><p>Esta regla tiene una consecuencia que la distingue de otros ecosistemas. Un gestor como <code>pip</code> o <code>npm</code> suele elegir <b>la versión más nueva que cumple un rango</b> (<code>&gt;=1.2</code>, <code>^1.2.0</code>), y por eso necesita un archivo de «bloqueo» aparte para que dos máquinas obtengan lo mismo. En Go no hay rangos: cada módulo declara un mínimo exacto, la elección es <b>determinista</b> (con los mismos <code>go.mod</code>, todos obtienen el mismo resultado) y el propio <code>go.mod</code> es el archivo de reproducibilidad. Para subir una dependencia hay que pedirlo: <code>go get ejemplo.com/codec@latest</code> o <code>go get -u</code> (sube lo que el módulo usa). Para ver qué quedó, <code>go list -m all</code> lista cada módulo con la versión elegida. Y una versión mayor, la v2, cambia el nombre del módulo (<code>ejemplo.com/codec/v2</code>), de modo que las dos mayores pueden convivir en el mismo programa.</p></div><div class="lab" id="09-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Grafo de módulos: sube la versión de una dependencia y mira cuál elige Go</h3></div><p class="hint">Cambia las versiones de <code>reintentos</code> y de <code>metricas</code> que pide tu <code>go.mod</code>, o pide <code>codec</code> directamente, y mira qué versión de <code>codec</code> elige la selección de versión mínima. Los resultados se comprobaron armando este mismo grafo con módulos locales y <code>go list -m all</code> con Go 1.27.5. Empieza con las versiones por omisión: nota que se elige la 1.3.0 aunque exista la 1.4.0. Después pulsa <code>go get ejemplo.com/codec@latest</code> y mira cómo, ahora sí, sube a la 1.4.0: la decisión fue tuya.</p><style>
+[id="09-lab-1"] .opciones{grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
+[id="09-lab-1"] .g9l1-svg{width:100%;max-width:640px;display:block;height:auto;font-family:var(--f-display)}
+[id="09-lab-1"] .g9l1-svg text{fill:var(--ink);font-size:12px}
+[id="09-lab-1"] .g9l1-svg .g9l1-m{fill:var(--muted);font-size:11px}
+[id="09-lab-1"] .g9l1-svg .g9l1-mono{font-family:var(--f-mono)}
+[id="09-lab-1"] .g9l1-svg .g9l1-nodo{fill:var(--card);stroke:var(--line);stroke-width:1.4}
+[id="09-lab-1"] .g9l1-svg .g9l1-nodo-c{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2}
+[id="09-lab-1"] .g9l1-svg .g9l1-arista{stroke:var(--muted);stroke-width:1.4;fill:none}
+[id="09-lab-1"] .g9l1-svg .g9l1-gana{stroke:var(--accent);stroke-width:2.4}
+[id="09-lab-1"] .g9l1-svg .g9l1-v{fill:var(--card);stroke:var(--line);stroke-width:1.2}
+[id="09-lab-1"] .g9l1-svg .g9l1-v-pedida{fill:var(--warm-soft);stroke:var(--warm);stroke-width:1.4}
+[id="09-lab-1"] .g9l1-svg .g9l1-v-elegida{fill:var(--accent);stroke:var(--accent);stroke-width:1.4}
+[id="09-lab-1"] .g9l1-svg .g9l1-v-elegida-t{fill:var(--paper);font-weight:700}
+[id="09-lab-1"] .readout.texto{display:block;line-height:1.55}
+</style>
+<p class="hint">Los módulos son inventados: el verificador real no usa ninguno, solo la biblioteca estándar.</p>
+<div class="opciones">
+  <label>Versión de <code>reintentos</code> que pide tu go.mod
+    <select id="g9l1-a" aria-label="Versión de reintentos"><option>v1.0.0</option><option>v1.1.0</option><option selected>v1.2.0</option></select></label>
+  <label>Versión de <code>metricas</code> que pide tu go.mod
+    <select id="g9l1-b" aria-label="Versión de metricas"><option>v1.0.0</option><option selected>v1.1.0</option></select></label>
+  <label>¿Tu go.mod pide <code>codec</code> directamente?
+    <select id="g9l1-c" aria-label="Versión de codec que pide tu go.mod"><option value="">no la pide</option><option>v1.0.0</option><option>v1.2.0</option><option>v1.3.0</option><option>v1.4.0</option></select></label>
+</div>
+<div class="btns">
+  <button type="button" id="g9l1-latest">go get ejemplo.com/codec@latest</button>
+  <button type="button" id="g9l1-reiniciar">Reiniciar</button>
+</div>
+<svg class="g9l1-svg" id="g9l1-svg" viewBox="0 0 640 330" role="img" aria-label="Grafo de módulos: tu módulo pide reintentos y metricas, y ambos necesitan una versión mínima de codec; abajo, las versiones publicadas de codec con la elegida marcada"></svg>
+<div class="readout texto" aria-live="polite"><span id="g9l1-out"></span></div></div><div class="prose"><p>Junto a <code>go.mod</code> aparece, en cuanto hay dependencias, el archivo <code>go.sum</code>. No es un archivo de bloqueo: es una lista de <b>sumas de verificación</b> (<i>checksums</i>), huellas digitales de cada módulo y versión, que Go comprueba cada vez que los usa. Cada línea tiene la forma <code>módulo versión h1:huella</code>, dos por módulo (una para el contenido y otra para su <code>go.mod</code>). Se versiona junto con el código, y nunca se edita a mano: <code>go mod tidy</code> pone en <code>go.mod</code> y <code>go.sum</code> exactamente lo que el código importa, ni más ni menos.</p></div></section>
+<section><h2>El proxy de módulos y la base de sumas de verificación</h2><div class="prose"><p>¿De dónde baja Go los módulos? Por omisión, no los pide al repositorio de cada autor, sino a un intermediario: el <b>proxy de módulos</b> (<i>module proxy</i>), <code>proxy.golang.org</code>, que guarda una copia de cada versión publicada. Eso tiene dos ventajas: las descargas son rápidas y estables, y si un autor borra su repositorio, el módulo sigue disponible. Así, un programa construido contra una versión que alguien retiró no se rompe de un día para otro.</p><p>La segunda pieza es la <b>base de sumas de verificación</b> (<i>checksum database</i>), <code>sum.golang.org</code>: un registro público, de solo agregar, con el <b>hash</b> (la huella digital: un número calculado a partir del contenido, que cambia si cambia un solo byte) de cada versión de cada módulo. Cuando Go descarga una versión por primera vez, calcula su hash, lo compara con el que la base le dice que «todo el mundo ve» y solo entonces lo anota en <code>go.sum</code>. Si el repositorio de origen cambia el contenido de una versión ya publicada (por error o por un ataque), tu <code>go</code> lo detecta y se detiene con un <code>SECURITY ERROR</code>.</p></div><figure class="fig fig-flujo" id="09-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 420" style="min-width:740px" role="img" aria-label="Cómo go descarga y comprueba un módulo. Cuatro participantes: la máquina del desarrollador con su go.sum, el proxy de módulos proxy.golang.org, la base de sumas de verificación sum.golang.org y el repositorio de origen. Paso 1, go get pide el módulo al proxy. Paso 2, el proxy responde con el archivo zip del módulo, que guarda copia aunque el original desaparezca. Paso 3, go calcula el hash del zip y lo consulta en la base de sumas. Paso 4, la base responde con el hash que todos vieron para esa versión. Paso 5, si los dos coinciden, go anota la línea en go.sum; si no coinciden, se detiene con un error de seguridad. Si el proxy no tiene el módulo, la opción direct baja al repositorio de origen.">
+<defs>
+<marker id="f09d2-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<rect x="20" y="20" width="190" height="52" rx="10" class="d-casa" />
+<text x="115" y="42" class="t t-b k-casa" text-anchor="middle">Tu máquina</text>
+<text x="115" y="60" class="t t-s t-mono t-m" text-anchor="middle">go get · go.sum</text>
+<rect x="250" y="20" width="190" height="52" rx="10" class="d-inet" />
+<text x="345" y="42" class="t t-b k-inet" text-anchor="middle">Proxy de módulos</text>
+<text x="345" y="60" class="t t-s t-mono t-m" text-anchor="middle">proxy.golang.org</text>
+<rect x="480" y="20" width="190" height="52" rx="10" class="d-sis" />
+<text x="575" y="42" class="t t-b k-sis" text-anchor="middle">Base de sumas</text>
+<text x="575" y="60" class="t t-s t-mono t-m" text-anchor="middle">sum.golang.org</text>
+<rect x="710" y="20" width="170" height="52" rx="10" class="d-oper" />
+<text x="795" y="42" class="t t-b k-oper" text-anchor="middle">Repositorio</text>
+<text x="795" y="60" class="t t-s t-mono t-m" text-anchor="middle">de origen (git)</text>
+<path d="M115 72V400" class="vida"/>
+<path d="M345 72V400" class="vida"/>
+<path d="M575 72V400" class="vida"/>
+<path d="M795 72V400" class="vida"/>
+<path d="M115 110H345" class="ln" marker-end="url(#f09d2-a)"/>
+<text x="230" y="102" class="t t-s t-mono" text-anchor="middle">① pide codec@v1.3.0</text>
+<path d="M345 150H115" class="ln" marker-end="url(#f09d2-a)"/>
+<text x="230" y="142" class="t t-s t-mono" text-anchor="middle">② el zip del módulo</text>
+<path d="M115 200H575" class="ln" marker-end="url(#f09d2-a)"/>
+<text x="345" y="192" class="t t-s t-mono" text-anchor="middle">③ ¿qué hash tiene codec@v1.3.0?</text>
+<path d="M575 240H115" class="ln" marker-end="url(#f09d2-a)"/>
+<text x="345" y="232" class="t t-s t-mono" text-anchor="middle">④ h1:… (el mismo que ve todo el mundo)</text>
+<rect x="30" y="266" width="170" height="44" rx="8" class="c-apl" />
+<text x="115" y="285" class="t t-s k-apl" text-anchor="middle">⑤ ¿coinciden los hashes?</text>
+<text x="115" y="301" class="t t-xs t-m" text-anchor="middle">sí: anota la línea en go.sum</text>
+<rect x="30" y="322" width="170" height="44" rx="8" class="caja" />
+<text x="115" y="341" class="t t-s" text-anchor="middle">no: SECURITY ERROR</text>
+<text x="115" y="357" class="t t-xs t-m" text-anchor="middle">go se detiene</text>
+<path d="M345 330H795" class="ln ln-d" marker-end="url(#f09d2-a)"/>
+<text x="570" y="322" class="t t-s t-mono t-m" text-anchor="middle">direct: si el proxy no lo tiene, va al origen</text>
+<text x="570" y="392" class="t t-xs t-m" text-anchor="middle">GOPROXY=https://proxy.golang.org,direct   ·   GOSUMDB=sum.golang.org</text>
+</svg></div><figcaption><b>Cómo Go descarga y comprueba un módulo.</b> Cuatro participantes: tu máquina, el proxy de módulos, la base de sumas y el repositorio de origen. ① <code>go get</code> pide la versión al proxy. ② El proxy responde con el archivo <code>.zip</code> del módulo. ③ Tu <code>go</code> calcula su hash y pregunta a la base cuál es el hash de esa versión. ④ La base responde con el que ve todo el mundo. ⑤ Si coinciden, se anota en <code>go.sum</code>; si no, <code>go</code> se detiene. Si el proxy no tiene el módulo, la opción <code>direct</code> baja al repositorio.</figcaption></figure><div class="prose"><p>Los valores por omisión son <code>GOPROXY=https://proxy.golang.org,direct</code> y <code>GOSUMDB=sum.golang.org</code>. Hay un caso en que hay que cambiarlos, y el verificador lo ilustra: el módulo se llama <code>git.tienda.ejemplo.com/plataforma/verificador</code>, y vive en un servidor <b>privado</b>. Para que <code>go</code> no mande ese nombre a un proxy público (ni lo busque en la base de sumas), se declara privado con <code>GOPRIVATE=git.tienda.ejemplo.com</code>. Desde Go 1.24 también existe <code>GOAUTH</code>, para autenticar la descarga de módulos privados.</p></div><div class="practica"><div class="practica-title"><span class="tag">En el navegador</span><h3>Lee un módulo en pkg.go.dev: versiones, dependencias y quién lo usa</h3></div><p>Vas a mirar, sin instalar nada, la misma información que Go usa por dentro. Necesitas un navegador.</p><ol class="steps"><li><span>Abre <a href="https://pkg.go.dev/github.com/spf13/cobra" target="_blank" rel="noopener">pkg.go.dev/github.com/spf13/cobra</a> (Cobra, una biblioteca de línea de comandos que verás en el capítulo 10).</span></li><li><span>En la pestaña <b>Versions</b> mira cuántas versiones publicó y cómo se llaman (<code>v1.x.y</code>).</span></li><li><span>En <b>Imports</b> y <b>Imported By</b>, mira de qué paquetes depende y cuántos paquetes la usan.</span></li><li><span>En la cabecera de la página, busca la licencia y el enlace al repositorio.</span></li><li><span>Abre <a href="https://pkg.go.dev/flag#Duration" target="_blank" rel="noopener">pkg.go.dev/flag#Duration</a> y compara lo que lees con lo que imprime <code>go doc flag.Duration</code> en tu terminal.</span></li></ol><p><b>Qué observar:</b> pkg.go.dev se alimenta del proxy de módulos: lo que ves allí es lo que <code>go get</code> bajaría. Las versiones siguen el esquema <code>vMAYOR.MENOR.PARCHE</code>, y cada módulo declara de qué depende (en la pestaña «go.mod» o «Imports»), que es lo que la selección de versión mínima combina. La documentación de la página es la misma que la de <code>go doc</code>: sale de los comentarios del código.</p></div></section>
+<section><h2><code>go fmt</code>, <code>go vet</code> y <code>staticcheck</code></h2><div class="prose"><p>Un equipo de seis personas puede gastar horas en discutir si la llave va en la misma línea, si se sangra con espacios o tabuladores, si se alinean los comentarios. Go cortó esa discusión de raíz: existe <b>una sola forma</b> de escribir el código, y la impone una herramienta que viene con el lenguaje. <code>gofmt</code> reescribe el archivo con el formato oficial, sin opciones que configurar. Rob Pike lo dijo en un refrán de Go: «el estilo de gofmt no es el favorito de nadie, pero gofmt es el favorito de todos». En Python existe <code>black</code> y en JavaScript <code>prettier</code>, que son opcionales y configurables; en Go todos usan la misma, y por eso leer código ajeno se parece tanto a leer el propio.</p><p>Se usa de tres maneras, todas desde la raíz del proyecto: <code>gofmt -l .</code> lista los archivos que no cumplen (no escribe nada), <code>gofmt -d .</code> muestra las diferencias y <code>go fmt ./...</code> los reescribe. Los editores lo corren al guardar. Antes de compartir un cambio, <code>gofmt -l .</code> no debe imprimir nada.</p><p><code>go vet</code> hace otro trabajo: <b>revisa el significado</b>, no el formato. Busca construcciones que compilan pero casi seguro son un error: un <code>fmt.Printf("%d", "texto")</code> con el verbo equivocado, un candado (<code>sync.Mutex</code>) que se copia, código que nunca se ejecuta, un <code>WaitGroup.Add</code> en el lugar equivocado (una revisión que llegó en Go 1.25). No encuentra todos los errores, pero los que encuentra casi nunca son falsos. Además, <code>go test</code> corre un subconjunto de estas revisiones por su cuenta: por eso un error de formato en un <code>Printf</code> puede aparecer en medio de las pruebas del <a href="https://aaramirez.github.io/go/08-pruebas-y-benchmarks.html" target="_blank" rel="noopener">capítulo 8</a>.</p><p>Más allá de lo que trae el lenguaje está <b>staticcheck</b> (<code>honnef.co/go/tools</code>), un analizador de la comunidad, muy usado, que encuentra asignaciones que nunca se usan, comparaciones que no pueden ser verdaderas o el uso de funciones marcadas como obsoletas. <b>No viene con Go ni está en el proyecto del curso</b>; se instala aparte, y su versión más reciente hoy es la 2026.2.2 (octubre de 2026):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln"># Solo para leer: el curso no pide instalar staticcheck</span>
+<span class="ln">go install honnef.co/go/tools/cmd/staticcheck@latest</span>
+<span class="ln">staticcheck ./...</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Desde Go 1.24, un proyecto puede declarar sus herramientas en el propio <code>go.mod</code> con una línea <code>tool</code> (<code>go get -tool honnef.co/go/tools/cmd/staticcheck</code>) y correrlas con <code>go tool staticcheck</code>, de modo que todo el equipo use la misma versión. Y desde Go 1.26, <code>go fix</code> volvió a ser útil: ahora ejecuta <i>modernizadores</i>, reescrituras automáticas que llevan el código a las formas más nuevas del lenguaje y de la biblioteca (por ejemplo, reemplazar un bucle por una función de <code>slices</code>). Otros equipos agrupan varios analizadores en una sola herramienta, <code>golangci-lint</code>; el curso solo nombra la idea.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Rompe el formato y un <code>Printf</code> a propósito, y mira qué dicen <code>gofmt</code> y <code>go vet</code></h3></div><p>Vas a estropear a propósito un archivo del verificador y a ver cómo lo detectan las herramientas. Necesitas Go y el proyecto <code>verificador-go</code> (<a href="https://aaramirez.github.io/go/verificador-go.zip" target="_blank" rel="noopener">verificador-go.zip</a>). Todo desde la carpeta del proyecto. Cuando termines, deja el archivo como estaba (la última orden lo arregla).</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>gofmt -l .</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go vet ./cmd/verificador</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre las dos órdenes de arriba: las dos deben terminar sin imprimir nada.</span></li><li><span>Abre <code>cmd/verificador/main.go</code> en un editor, quita la sangría de una línea cualquiera dentro de <code>ejecutar</code> y guarda.</span></li><li><span>Corre <code>gofmt -l .</code>: ahora el archivo aparece en la lista. Corre <code>gofmt -d cmd/verificador/main.go</code> para ver la diferencia.</span></li><li><span>Arregla el archivo con <code>go fmt ./cmd/verificador</code>.</span></li><li><span>En el mismo archivo, agrega dentro de <code>ejecutar</code> la línea <code>fmt.Printf("%d\n", "texto")</code>, guarda y corre <code>go vet ./cmd/verificador</code>.</span></li><li><span>Borra esa línea y vuelve a correr <code>go vet ./cmd/verificador</code>.</span></li></ol><p><b>Qué observar:</b> en el paso 3 <code>gofmt -l</code> solo imprime el nombre del archivo; <code>gofmt -d</code> muestra con <code>-</code> y <code>+</code> exactamente qué línea cambia. Después del paso 4 la lista vuelve a quedar vacía. En el paso 5 <code>go vet</code> no habla de formato, sino de sentido: dice algo como <code>fmt.Printf format %d has arg "texto" of wrong type string</code>, con el archivo, la línea y la columna, y el programa compilaba sin quejarse. En el paso 6 vuelve a terminar sin imprimir nada.</p></div></section>
+<section><h2>La estructura de un proyecto: <code>cmd/</code>, <code>internal/</code> y paquetes</h2><div class="prose"><p>En Go, un <b>paquete</b> (<i>package</i>) es una carpeta: todos los archivos <code>.go</code> de una misma carpeta forman un paquete, y su nombre suele coincidir con el de la carpeta, por convención (el del capítulo 8 está en <code>cap08-pruebas-y-benchmarks/</code> y se llama <code>pruebas</code>). Quien importa, escribe la ruta del módulo más la carpeta: <code>import "git.tienda.ejemplo.com/plataforma/verificador/servicios"</code>. Un paquete no puede importarse a sí mismo, ni dos paquetes uno al otro: el compilador rechaza los ciclos (<code>import cycle not allowed</code>), y eso obliga a que las dependencias formen un árbol ordenado. Una carpeta cuyo paquete se llama <code>main</code> y tiene una función <code>main</code> es un <b>programa</b>; todas las demás son bibliotecas.</p><p>La comunidad usa dos convenciones, que el equipo de Go documenta en su guía de organización de módulos: los programas viven en <code>cmd/</code>, una subcarpeta por programa (<code>cmd/simulador</code>, <code>cmd/verificador</code>), y el código que no debe usarse desde fuera vive en carpetas llamadas <code>internal/</code>. La segunda no es una convención: <b>la impone la herramienta</b>. Un paquete dentro de <code>internal/</code> solo puede importarse desde el código que cuelga del directorio padre de esa carpeta <code>internal</code>.</p></div><figure class="fig fig-arquitectura" id="09-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:740px" role="img" aria-label="La estructura de un proyecto Go. A la izquierda, el árbol de carpetas del verificador: go.mod y servicios.txt en la raíz, el paquete servicios, la carpeta cmd con un programa por subcarpeta (simulador y verificador) y, dentro de cmd/verificador, una carpeta internal con los paquetes revisar y tabla. A la derecha, quién importa a quién: el programa verificador importa revisar, tabla y servicios; revisar y tabla también importan servicios. El programa servicio del capítulo 10 importa servicios, pero no puede importar revisar: la regla de internal lo impide y el compilador responde con el error use of internal package not allowed.">
+<defs>
+<marker id="f09d3-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<text x="20" y="28" class="t t-xs t-m" text-anchor="start">EL ÁRBOL DE CARPETAS</text>
+<rect x="20" y="40" width="340" height="380" rx="10" class="caja" />
+<text x="36" y="70" class="t t-mono t-b" text-anchor="start">verificador-go/</text>
+<text x="52" y="96" class="t t-mono" text-anchor="start">go.mod</text>
+<text x="52" y="120" class="t t-mono" text-anchor="start">servicios.txt</text>
+<text x="52" y="144" class="t t-mono k-red" text-anchor="start">servicios/</text>
+<text x="190" y="144" class="t t-s t-m" text-anchor="start">paquete compartido</text>
+<text x="52" y="168" class="t t-mono k-apl" text-anchor="start">cmd/</text>
+<text x="190" y="168" class="t t-s t-m" text-anchor="start">un programa por carpeta</text>
+<text x="76" y="192" class="t t-mono" text-anchor="start">simulador/main.go</text>
+<text x="76" y="216" class="t t-mono k-apl" text-anchor="start">verificador/main.go</text>
+<text x="100" y="240" class="t t-mono k-tra" text-anchor="start">internal/</text>
+<text x="124" y="264" class="t t-mono" text-anchor="start">revisar/</text>
+<text x="124" y="288" class="t t-mono" text-anchor="start">tabla/</text>
+<text x="52" y="316" class="t t-mono" text-anchor="start">cap09-herramientas/estados/</text>
+<text x="52" y="340" class="t t-mono k-apl" text-anchor="start">cap10-donde-brilla/servicio/</text>
+<text x="36" y="394" class="t t-s t-m" text-anchor="start">Una carpeta es un paquete; cada carpeta con</text>
+<text x="36" y="410" class="t t-s t-m" text-anchor="start">package main y func main es un programa.</text>
+<text x="400" y="28" class="t t-xs t-m" text-anchor="start">QUIÉN IMPORTA A QUIÉN</text>
+<rect x="640" y="40" width="240" height="150" rx="10" class="caja" stroke-dasharray="5 4"/>
+<text x="760" y="60" class="t t-xs t-m" text-anchor="middle">cmd/verificador/internal/</text>
+<text x="760" y="76" class="t t-xs t-m" text-anchor="middle">SOLO LO VE cmd/verificador</text>
+<rect x="400" y="80" width="190" height="56" rx="10" class="c-apl" />
+<text x="495" y="104" class="t t-b t-mono k-apl" text-anchor="middle">cmd/verificador</text>
+<text x="495" y="123" class="t t-s t-m" text-anchor="middle">package main</text>
+<rect x="670" y="88" width="180" height="40" rx="8" class="c-tra" />
+<text x="760" y="113" class="t t-s t-mono k-tra" text-anchor="middle">internal/revisar</text>
+<rect x="670" y="136" width="180" height="40" rx="8" class="c-tra" />
+<text x="760" y="161" class="t t-s t-mono k-tra" text-anchor="middle">internal/tabla</text>
+<path d="M590 98H670" class="ln" marker-end="url(#f09d3-a)"/>
+<path d="M590 120C620 120 640 150 670 156" class="ln" marker-end="url(#f09d3-a)"/>
+<rect x="520" y="250" width="240" height="56" rx="10" class="c-red" />
+<text x="640" y="274" class="t t-b t-mono k-red" text-anchor="middle">servicios</text>
+<text x="640" y="293" class="t t-s t-m" text-anchor="middle">Servicio, Resultado, Leer, Verificar</text>
+<path d="M495 136C495 190 560 220 590 250" class="ln" marker-end="url(#f09d3-a)"/>
+<path d="M760 176C760 210 720 230 700 250" class="ln" marker-end="url(#f09d3-a)"/>
+<rect x="400" y="350" width="240" height="56" rx="10" class="c-apl" />
+<text x="520" y="374" class="t t-b t-mono k-apl" text-anchor="middle">cap10…/servicio</text>
+<text x="520" y="393" class="t t-s t-m" text-anchor="middle">package main</text>
+<path d="M600 350C610 330 620 320 630 306" class="ln" marker-end="url(#f09d3-a)"/>
+<path d="M640 378H700C760 378 790 340 800 200" class="ln ln-d"/>
+<circle cx="760" cy="378" r="13" class="c-red" />
+<text x="760" y="383" class="t t-b k-red" text-anchor="middle">✗</text>
+<text x="780" y="400" class="t t-xs t-m" text-anchor="middle">use of internal package</text>
+<text x="780" y="414" class="t t-xs t-m" text-anchor="middle">not allowed</text>
+</svg></div><figcaption><b>La estructura del proyecto del curso.</b> A la izquierda, el árbol de carpetas: <code>go.mod</code> y <code>servicios.txt</code> en la raíz, el paquete compartido <code>servicios/</code>, y <code>cmd/</code> con un programa por subcarpeta. Dentro de <code>cmd/verificador/</code> hay una carpeta <code>internal/</code> con los paquetes <code>revisar</code> y <code>tabla</code>. A la derecha, quién importa a quién: <code>cmd/verificador</code> usa <code>revisar</code>, <code>tabla</code> y <code>servicios</code>; el programa <code>servicio</code> del capítulo 10 usa <code>servicios</code>, pero no puede importar <code>revisar</code>, porque está fuera del árbol que <code>internal</code> protege. El compilador responde <code>use of internal package … not allowed</code>.</figcaption></figure><div class="prose"><p>El verificador final, <code>cmd/verificador</code>, usa las dos ideas. Su <code>main.go</code> solo lee los argumentos, llama a lo demás y decide el código de salida. La revisión concurrente (<code>revisar.Todos</code>, una goroutine por servicio con un <code>WaitGroup</code>, como en el <a href="https://aaramirez.github.io/go/05-goroutines.html" target="_blank" rel="noopener">capítulo 5</a>) y la impresión de la tabla viven en dos paquetes dentro de <code>cmd/verificador/internal/</code>, que nadie más del módulo puede importar:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">resultados := correr(ctx, &amp;http.Client{}, revisados)</span>
+<span class="ln">enPie := tabla.Escribir(salida, resultados, time.Since(inicio))</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Los argumentos de la línea de comandos los lee el paquete <code>flag</code> de la biblioteca estándar. Cada opción se declara con su nombre, su valor por omisión y una frase de ayuda; <code>-plazo</code> es una <code>time.Duration</code>, así que acepta <code>500ms</code> o <code>2s</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">lista := fs.String("lista", "servicios.txt", "archivo con los servicios: una línea «nombre dirección» por servicio")</span>
+<span class="ln">plazo := fs.Duration("plazo", 2*time.Second, "tiempo máximo para toda la revisión (por ejemplo 500ms o 2s)")</span>
+<span class="ln">secuencial := fs.Bool("secuencial", false, "revisar uno tras otro en lugar de todos a la vez")</span>
+<span class="ln">ver := fs.Bool("version", false, "mostrar la versión del binario y salir")</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El plazo, que ya conoces del <a href="https://aaramirez.github.io/go/07-context-y-sincronizacion.html" target="_blank" rel="noopener">capítulo 7</a>, se convierte en un <code>context.WithTimeout</code> que viaja a cada revisión. El programa termina con un código de salida que otras herramientas pueden leer: 0 si todos los servicios respondieron 200, 1 si alguno falló y 2 si los argumentos o la lista son malos. Con el simulador corriendo en otra terminal (<code>go run ./cmd/simulador</code>), <code>go run ./cmd/verificador</code> imprime esto (las milésimas varían de una corrida a otra):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">servicio        HTTP    tiempo</span>
+<span class="ln">pedidos         200     125 ms</span>
+<span class="ln">pagos           200     255 ms</span>
+<span class="ln">inventario      200      85 ms</span>
+<span class="ln">envios          503     205 ms</span>
+<span class="ln">notificaciones  200     905 ms</span>
+<span class="ln">en pie: 4 de 5  (total 905 ms)</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Hay cuatro de cinco en pie: <code>envios</code> responde 503 (llegó al servidor pero no a su base de datos) y el total es lo que tarda el más lento, unos 0,9 s, frente a los unos 1,55 s de revisarlos uno tras otro (<code>-secuencial</code>). Con <code>-plazo 500ms</code>, <code>notificaciones</code> queda como <code>error</code> con <code>context deadline exceeded</code>, y el resumen baja a tres de cinco.</p></div></section>
+<section><h2><code>go build</code>: un binario estático, sin dependencias</h2><div class="prose"><p><code>go run</code> compila en una carpeta temporal y corre; sirve para probar. <code>go build</code> deja el resultado en el disco: un <b>binario</b> (<i>binary</i>), un único archivo ejecutable. Y ese archivo es lo que más sorprende de Go a quien llega de Python o de Java. Lleva dentro el código del programa, la parte de la biblioteca estándar que usa y el <i>runtime</i> de Go (el código de apoyo que Go incluye en todo programa: el planificador del <a href="https://aaramirez.github.io/go/05-goroutines.html" target="_blank" rel="noopener">capítulo 5</a> y el recolector de basura). No necesita un intérprete, ni una máquina virtual, ni una carpeta de bibliotecas: se copia a otra máquina del mismo sistema y corre. Es <b>estático</b> (<i>statically linked</i>): todo lo que necesita está adentro.</p></div><figure class="fig fig-comparacion" id="09-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 400" style="min-width:740px" role="img" aria-label="Qué lleva el binario que produce go build comparado con otros modos de entrega. Arriba, Go: tu código, la biblioteca estándar usada y el runtime de Go (el planificador y el recolector de basura) se enlazan en un solo archivo ejecutable de unos 9 megabytes, que se copia a la máquina destino y funciona sin instalar nada más. Abajo, un programa interpretado o de máquina virtual: el código llega como archivos sueltos y la máquina destino necesita tener instalado el intérprete o la máquina virtual y las bibliotecas de terceros, en la versión adecuada.">
+<defs>
+<marker id="f09d4-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<text x="20" y="28" class="t t-b" text-anchor="start">Go: un archivo</text>
+<rect x="20" y="44" width="150" height="56" rx="8" class="c-apl" />
+<text x="95" y="68" class="t t-s t-b k-apl" text-anchor="middle">tu código</text>
+<text x="95" y="86" class="t t-xs t-m" text-anchor="middle">cmd/verificador</text>
+<rect x="20" y="108" width="150" height="56" rx="8" class="c-tra" />
+<text x="95" y="132" class="t t-s t-b k-tra" text-anchor="middle">biblioteca estándar</text>
+<text x="95" y="150" class="t t-xs t-m" text-anchor="middle">net/http, flag…</text>
+<rect x="20" y="172" width="150" height="66" rx="8" class="c-red" />
+<text x="95" y="196" class="t t-s t-b k-red" text-anchor="middle">runtime de Go</text>
+<text x="95" y="212" class="t t-xs t-m" text-anchor="middle">planificador y recolector</text>
+<text x="95" y="226" class="t t-xs t-m" text-anchor="middle">de basura</text>
+<rect x="250" y="76" width="160" height="116" rx="12" class="d-casa" />
+<text x="330" y="124" class="t t-b k-casa" text-anchor="middle">go build</text>
+<text x="330" y="144" class="t t-s t-m" text-anchor="middle">compila y enlaza</text>
+<path d="M170 72L250 108" class="ln" marker-end="url(#f09d4-a)"/>
+<path d="M170 136L250 134" class="ln" marker-end="url(#f09d4-a)"/>
+<path d="M170 200L250 160" class="ln" marker-end="url(#f09d4-a)"/>
+<path d="M410 134H490" class="ln" marker-end="url(#f09d4-a)"/>
+<rect x="490" y="96" width="190" height="76" rx="10" class="c-apl" />
+<text x="585" y="124" class="t t-b t-mono k-apl" text-anchor="middle">verificador</text>
+<text x="585" y="144" class="t t-s t-m" text-anchor="middle">un binario, unos 9 MB</text>
+<text x="585" y="160" class="t t-xs t-m" text-anchor="middle">SIN DEPENDENCIAS</text>
+<path d="M680 134H730" class="ln" marker-end="url(#f09d4-a)"/>
+<rect x="730" y="96" width="150" height="76" rx="10" class="caja" />
+<text x="805" y="128" class="t t-s t-b" text-anchor="middle">máquina destino</text>
+<text x="805" y="148" class="t t-s t-m" text-anchor="middle">solo se copia y corre</text>
+<line x1="20" y1="252" x2="880" y2="252" class="vida"/>
+<text x="20" y="282" class="t t-b" text-anchor="start">Con intérprete o máquina virtual: muchas piezas</text>
+<rect x="20" y="298" width="150" height="56" rx="8" class="c-apl" />
+<text x="95" y="322" class="t t-s t-b k-apl" text-anchor="middle">tu código</text>
+<text x="95" y="340" class="t t-xs t-m" text-anchor="middle">muchos archivos</text>
+<rect x="250" y="298" width="150" height="56" rx="8" class="c-tra" />
+<text x="325" y="322" class="t t-s t-b k-tra" text-anchor="middle">bibliotecas</text>
+<text x="325" y="340" class="t t-xs t-m" text-anchor="middle">de terceros, por versión</text>
+<path d="M170 326H250" class="ln" marker-end="url(#f09d4-a)"/>
+<path d="M400 326H480" class="ln" marker-end="url(#f09d4-a)"/>
+<rect x="480" y="274" width="400" height="110" rx="10" class="caja" stroke-dasharray="5 4"/>
+<text x="680" y="298" class="t t-s t-b" text-anchor="middle">máquina destino: hay que instalar antes</text>
+<rect x="500" y="312" width="170" height="52" rx="8" class="c-red" />
+<text x="585" y="334" class="t t-s t-b k-red" text-anchor="middle">el intérprete o la JVM</text>
+<text x="585" y="352" class="t t-xs t-m" text-anchor="middle">en la versión correcta</text>
+<rect x="686" y="312" width="174" height="52" rx="8" class="c-tra" />
+<text x="773" y="334" class="t t-s t-b k-tra" text-anchor="middle">y las bibliotecas</text>
+<text x="773" y="352" class="t t-xs t-m" text-anchor="middle">que el código importa</text>
+</svg></div><figcaption><b>Qué lleva el binario de Go frente a otros modos de entrega.</b> Arriba: el código del verificador, la parte de la biblioteca estándar que usa y el runtime de Go (el planificador y el recolector de basura, <i>garbage collector</i>) entran a <code>go build</code>, que produce un único archivo de unos 9 MB, sin dependencias; en la máquina destino solo se copia y corre. Abajo: con un lenguaje interpretado o de máquina virtual, la máquina destino necesita tener instalados antes el intérprete o la JVM (<i>Java Virtual Machine</i>, máquina virtual de Java), en la versión adecuada, y además las bibliotecas de terceros que el código importa.</figcaption></figure><div class="prose"><p>¿Cuánto pesa? Con Go 1.27.5, <code>cmd/verificador</code> compilado para Windows de 64 bits pesa unos 9,0 MB, y un «hola mundo» con <code>fmt</code>, unos 2,5 MB. Quitar la tabla de símbolos y la información de depuración con <code>-ldflags="-s -w"</code> lo baja a unos 6,2 MB (el verificador) o 1,7 MB (el «hola»). Esa es la contrapartida de un binario autocontenido: pesa más que un script de Python, pero no depende de nada.</p><p>Las opciones que más se usan en <code>go build</code> son pocas:</p><ul><li><code>-o ruta</code> elige el nombre y el lugar del archivo que sale.</li><li><code>-trimpath</code> quita del binario las rutas de tu disco, para que dos personas obtengan el mismo archivo.</li><li><code>-ldflags "-s -w"</code> quita símbolos y datos de depuración.</li><li><code>-ldflags "-X main.version=1.0.0"</code> fija el valor de una variable de texto al compilar. Así el verificador sabe su versión: en <code>main.go</code> hay <code>var version = "desarrollo"</code>, y <code>verificador -version</code> imprime <code>verificador 1.0.0 (go1.27.5 windows/amd64)</code>. Desde Go 1.24, además, <code>go build</code> anota en el binario la versión del módulo a partir de la etiqueta o del <i>commit</i> de git.</li></ul><p>Y hay una excepción a «sin dependencias». Go puede llamar a código en C a través de <b>cgo</b>; si el programa lo usa (o una biblioteca que importa), el binario puede quedar enlazado a la biblioteca de C del sistema. Incluso el paquete <code>net</code>, que usa el verificador, tiene en algunos sistemas un resolutor de nombres DNS (<i>Domain Name System</i>, el sistema que traduce nombres en direcciones) que pasa por la biblioteca de C cuando cgo está activo. Para garantizar un binario puramente de Go se escribe <code>CGO_ENABLED=0</code>. En esta máquina no hay compilador de C, y Go ya viene con cgo apagado; <code>go version -m verificador</code> lo muestra entre los datos de construcción:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">	path	git.tienda.ejemplo.com/plataforma/verificador/cmd/verificador</span>
+<span class="ln">	…</span>
+<span class="ln">	build	-ldflags="-X main.version=1.0.0"</span>
+<span class="ln">	build	DefaultGODEBUG=…</span>
+<span class="ln">	build	CGO_ENABLED=0</span>
+<span class="ln">	build	GOARCH=amd64</span>
+<span class="ln">	build	GOOS=windows</span>
+<span class="ln">	…</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Los puntos suspensivos marcan líneas que se omitieron aquí (<code>mod</code>, otras opciones de <code>build</code> y, dentro de un repositorio git, los datos <code>vcs.*</code> de la revisión).</p></div></section>
+<section><h2>Compilación cruzada con <code>GOOS</code> y <code>GOARCH</code></h2><div class="prose"><p>El compilador de Go sabe generar código para otros sistemas <b>sin instalar nada más</b>. Dos variables de entorno eligen el destino: <code>GOOS</code> (el sistema operativo: <code>linux</code>, <code>windows</code>, <code>darwin</code> para macOS) y <code>GOARCH</code> (la arquitectura del procesador: <code>amd64</code>, <code>arm64</code>, <code>386</code>, <code>arm</code>, <code>riscv64</code>…). Con Go 1.27.5, <code>go tool dist list</code> muestra 47 combinaciones, incluidas <code>android</code>, <code>ios</code>, <code>freebsd</code> y hasta <code>js/wasm</code> (WebAssembly, para correr en el navegador). Es lo que hace que un portátil con Windows produzca el binario del servidor Linux de la nube, o el de una placa pequeña, en un segundo y sin máquinas virtuales.</p></div><figure class="fig fig-flujo" id="09-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 380" style="min-width:740px" role="img" aria-label="Compilación cruzada. Una sola máquina, por ejemplo un portátil con Windows, compila el mismo código fuente cinco veces, cambiando solo dos variables de entorno: GOOS, el sistema operativo, y GOARCH, la arquitectura del procesador. Salen cinco binarios: linux amd64 (un servidor en la nube, 8,8 megabytes), linux arm64 (un servidor con procesador ARM, 8,2 megabytes), darwin arm64 (un Mac con procesador Apple, 8,4 megabytes), windows amd64 (un PC, 9,0 megabytes) y linux arm (una placa pequeña, 8,6 megabytes). Cada binario solo corre en el sistema para el que se compiló. Hay unas 47 combinaciones posibles en Go 1.27.">
+<defs>
+<marker id="f09d5-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<rect x="20" y="120" width="190" height="110" rx="12" class="d-casa" />
+<text x="115" y="152" class="t t-b k-casa" text-anchor="middle">Tu máquina</text>
+<text x="115" y="172" class="t t-s t-m" text-anchor="middle">Windows · amd64</text>
+<text x="115" y="196" class="t t-s t-mono" text-anchor="middle">cmd/verificador</text>
+<text x="115" y="214" class="t t-xs t-m" text-anchor="middle">el mismo código fuente</text>
+<rect x="270" y="130" width="220" height="90" rx="12" class="c-apl" />
+<text x="380" y="158" class="t t-b t-mono k-apl" text-anchor="middle">go build</text>
+<text x="380" y="180" class="t t-s t-mono" text-anchor="middle">GOOS=… GOARCH=…</text>
+<text x="380" y="200" class="t t-xs t-m" text-anchor="middle">CAMBIAN SOLO ESTAS DOS</text>
+<path d="M210 175H270" class="ln" marker-end="url(#f09d5-a)"/>
+<path d="M490 160C530 130 540 70 580 50" class="ln" marker-end="url(#f09d5-a)"/>
+<path d="M490 168C530 150 540 120 580 114" class="ln" marker-end="url(#f09d5-a)"/>
+<path d="M490 175H580" class="ln" marker-end="url(#f09d5-a)"/>
+<path d="M490 182C530 200 540 240 580 242" class="ln" marker-end="url(#f09d5-a)"/>
+<path d="M490 190C530 230 540 300 580 322" class="ln" marker-end="url(#f09d5-a)"/>
+<rect x="580" y="24" width="300" height="52" rx="8" class="c-red" />
+<text x="595" y="46" class="t t-s t-mono k-red" text-anchor="start">linux / amd64</text>
+<text x="865" y="46" class="t t-s t-m" text-anchor="end">8,8 MB</text>
+<text x="595" y="64" class="t t-xs t-m" text-anchor="start">servidor en la nube</text>
+<rect x="580" y="88" width="300" height="52" rx="8" class="c-red" />
+<text x="595" y="110" class="t t-s t-mono k-red" text-anchor="start">linux / arm64</text>
+<text x="865" y="110" class="t t-s t-m" text-anchor="end">8,2 MB</text>
+<text x="595" y="128" class="t t-xs t-m" text-anchor="start">servidor con procesador ARM</text>
+<rect x="580" y="149" width="300" height="52" rx="8" class="c-tra" />
+<text x="595" y="171" class="t t-s t-mono k-tra" text-anchor="start">darwin / arm64</text>
+<text x="865" y="171" class="t t-s t-m" text-anchor="end">8,4 MB</text>
+<text x="595" y="189" class="t t-xs t-m" text-anchor="start">Mac con procesador Apple</text>
+<rect x="580" y="216" width="300" height="52" rx="8" class="c-apl" />
+<text x="595" y="238" class="t t-s t-mono k-apl" text-anchor="start">windows / amd64</text>
+<text x="865" y="238" class="t t-s t-m" text-anchor="end">9,0 MB</text>
+<text x="595" y="256" class="t t-xs t-m" text-anchor="start">PC de escritorio</text>
+<rect x="580" y="296" width="300" height="52" rx="8" class="caja" />
+<text x="595" y="318" class="t t-s t-mono" text-anchor="start">linux / arm</text>
+<text x="865" y="318" class="t t-s t-m" text-anchor="end">8,6 MB</text>
+<text x="595" y="336" class="t t-xs t-m" text-anchor="start">una placa pequeña de 32 bits</text>
+<text x="20" y="300" class="t t-s t-m" text-anchor="start">Sin máquinas virtuales ni un compilador</text>
+<text x="20" y="318" class="t t-s t-m" text-anchor="start">para cada sistema: el compilador de Go</text>
+<text x="20" y="336" class="t t-s t-m" text-anchor="start">ya trae todos los destinos.</text>
+</svg></div><figcaption><b>Compilación cruzada.</b> Una máquina con Windows y el mismo código fuente entran a <code>go build</code>; cambiando solo <code>GOOS</code> y <code>GOARCH</code> salen cinco binarios: <code>linux/amd64</code> (un servidor en la nube, 8,8 MB), <code>linux/arm64</code> (un servidor con procesador ARM, <i>Advanced RISC Machine</i>, la familia de procesadores de los teléfonos y de muchos servidores, 8,2 MB), <code>darwin/arm64</code> (un Mac con procesador Apple, 8,4 MB), <code>windows/amd64</code> (9,0 MB) y <code>linux/arm</code> (una placa de 32 bits, 8,6 MB). Cada binario solo corre en el sistema para el que se compiló.</figcaption></figure><div class="prose"><p>Cuando se compila para otro sistema, cgo viene apagado por omisión, así que el binario sale sin depender de bibliotecas del destino. La parte difícil de la compilación cruzada, en otros lenguajes, es justamente conseguir esa biblioteca de C para cada sistema; Go lo evita, y por eso los programas de línea de comandos escritos en Go se publican en una tabla de descargas con un archivo por sistema.</p><p>El comando cambia según la terminal, porque ponerle valor a una variable de entorno no se escribe igual en PowerShell que en la terminal de macOS o Linux:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>$env:GOOS="linux"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>$env:GOARCH="arm64"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go build -o bin/verificador-linux-arm64 ./cmd/verificador</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>Remove-Item Env:GOOS,Env:GOARCH</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>GOOS=linux GOARCH=arm64 go build -o bin/verificador-linux-arm64 ./cmd/verificador</code><button type="button" class="copiar">Copiar</button></div></div></div><p>En PowerShell las variables quedan puestas en la sesión; la última línea (<code>Remove-Item</code>) las quita para que el siguiente <code>go build</code> vuelva a compilar para tu máquina. Un binario de Linux no corre en Windows (ni al revés), y compilarlo no lo prueba: para probar, hay que copiarlo a una máquina de ese sistema. Eso sí, <code>go version -m</code> lee dentro del archivo para qué fue compilado.</p></div><div class="lab" id="09-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Compilación cruzada: elige el sistema operativo y la arquitectura y mira el binario que sale</h3></div><p class="hint">Elige dónde compilas y para dónde compilas, y mira el comando exacto para tu terminal, el nombre y el tamaño del archivo, y si corre en tu máquina. Los tamaños son los reales de <code>cmd/verificador</code>, medidos con Go 1.27.5. Prueba <code>linux/arm64</code> desde Windows: el comando solo cambia dos variables. Después marca la casilla de <code>-s -w</code> y compara el tamaño de las diez combinaciones.</p><style>
+[id="09-lab-2"] .g9l2-rot{font:600 .74rem var(--f-display);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+[id="09-lab-2"] .opciones{grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr))}
+[id="09-lab-2"] .g9l2-cmd{font:500 .8rem/1.55 var(--f-mono);font-variant-ligatures:none;background:var(--paper);border-radius:8px;padding:10px 12px;margin:0;overflow-x:auto;white-space:pre}
+[id="09-lab-2"] .g9l2-chk{display:flex;align-items:flex-start;gap:8px;min-width:0;font:600 .86rem var(--f-display);color:var(--ink)}
+[id="09-lab-2"] .g9l2-datos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px}
+[id="09-lab-2"] .g9l2-dato{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 10px;display:grid;gap:2px;min-width:0}
+[id="09-lab-2"] .g9l2-dato b{font:700 1.15rem var(--f-display);color:var(--accent);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+[id="09-lab-2"] .g9l2-dato span{font:500 .74rem var(--f-display);color:var(--muted)}
+[id="09-lab-2"] .g9l2-dato.g9l2-si b{color:var(--good)}
+[id="09-lab-2"] .g9l2-dato.g9l2-no b{color:var(--warm)}
+[id="09-lab-2"] .g9l2-svg{width:100%;max-width:640px;display:block;height:auto;font-family:var(--f-display)}
+[id="09-lab-2"] .g9l2-svg text{fill:var(--muted);font-size:11px}
+[id="09-lab-2"] .g9l2-svg .g9l2-et{font-family:var(--f-mono)}
+[id="09-lab-2"] .g9l2-svg .g9l2-sel text{fill:var(--ink);font-weight:700}
+[id="09-lab-2"] .g9l2-svg .g9l2-b1{fill:var(--line)}
+[id="09-lab-2"] .g9l2-svg .g9l2-b2{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1}
+[id="09-lab-2"] .g9l2-svg .g9l2-sel .g9l2-b1{fill:var(--muted)}
+[id="09-lab-2"] .g9l2-svg .g9l2-sel .g9l2-b2{fill:var(--accent)}
+[id="09-lab-2"] .g9l2-svg .g9l2-fila-q{fill:none;stroke:var(--accent);stroke-width:1.5}
+[id="09-lab-2"] .g9l2-leyenda{display:flex;flex-wrap:wrap;gap:14px;font:500 .78rem var(--f-display);color:var(--muted)}
+[id="09-lab-2"] .g9l2-leyenda i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+[id="09-lab-2"] .readout.texto{display:block;line-height:1.55}
+</style>
+<p class="hint">Que el binario «corra aquí» o no es la regla de cada sistema: en tu navegador no se ejecuta nada. Si cambias el compilador o el código, los tamaños cambian.</p>
+<div class="opciones">
+  <label>Tu máquina (donde compilas)
+    <select id="g9l2-maq" aria-label="Tu máquina">
+      <option value="windows/amd64">Windows · amd64</option>
+      <option value="darwin/arm64">macOS · arm64 (Apple)</option>
+      <option value="linux/amd64">Linux · amd64</option>
+    </select></label>
+  <label>GOOS (sistema operativo)
+    <select id="g9l2-os" aria-label="GOOS"></select></label>
+  <label>GOARCH (arquitectura)
+    <select id="g9l2-arq" aria-label="GOARCH"></select></label>
+</div>
+<label class="g9l2-chk"><input type="checkbox" id="g9l2-strip"><span>Quitar la tabla de símbolos y la información de depuración (<code>-ldflags="-s -w"</code>)</span></label>
+<div>
+  <span class="g9l2-rot" id="g9l2-rot-cmd">El comando</span>
+  <pre class="g9l2-cmd" id="g9l2-cmd" aria-label="Comando de compilación"></pre>
+</div>
+<div class="g9l2-datos" id="g9l2-datos"></div>
+<svg class="g9l2-svg" id="g9l2-svg" viewBox="0 0 640 234" role="img" aria-label="Tamaño del binario del verificador para cada una de las diez combinaciones de sistema operativo y arquitectura, con y sin información de depuración"></svg>
+<div class="g9l2-leyenda"><span><i style="background:var(--line)"></i>sin quitar nada</span><span><i style="background:var(--accent-soft);border:1px solid var(--accent)"></i>con <code>-s -w</code></span></div>
+<div class="readout texto" aria-live="polite"><span id="g9l2-out"></span></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Compila el verificador, ponle versión y cruza al otro lado</h3></div><p>Vas a compilar <code>cmd/verificador</code> tres veces: normal, con una versión fijada y para otro sistema, y a leer dentro del archivo para qué sirve cada uno. Necesitas Go y el proyecto <code>verificador-go</code>. Desde la raíz del proyecto:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>go build -o bin/verificador.exe ./cmd/verificador</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>.\bin\verificador.exe -version</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go build -ldflags "-X main.version=1.0.0" -o bin/verificador.exe ./cmd/verificador</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>.\bin\verificador.exe -version</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>$env:GOOS="linux"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>$env:GOARCH="arm64"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go build -o bin/verificador-linux-arm64 ./cmd/verificador</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>Remove-Item Env:GOOS,Env:GOARCH</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go version -m bin/verificador-linux-arm64</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>Get-ChildItem bin</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>go build -o bin/verificador ./cmd/verificador</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>./bin/verificador -version</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go build -ldflags "-X main.version=1.0.0" -o bin/verificador ./cmd/verificador</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>./bin/verificador -version</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>GOOS=windows GOARCH=amd64 go build -o bin/verificador.exe ./cmd/verificador</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go version -m bin/verificador.exe</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ls -l bin</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre <code>-version</code> después de cada compilación y compara las dos líneas.</span></li><li><span>Mira el resultado de <code>go version -m</code> en el binario de otro sistema: busca <code>GOOS=</code> y <code>GOARCH=</code>.</span></li><li><span>Compara los tamaños de los archivos de <code>bin/</code>.</span></li><li><span>Vuelve a compilar el primero agregando <code>-trimpath -ldflags "-s -w"</code> y compara el tamaño.</span></li><li><span>Con el simulador corriendo (<code>go run ./cmd/simulador</code>, en otra terminal), corre el binario de tu sistema: <code>bin/verificador</code> o <code>.\bin\verificador.exe</code>.</span></li></ol><p><b>Qué observar:</b> <code>-version</code> dice <code>desarrollo</code> la primera vez y <code>1.0.0</code> la segunda: la variable se fijó al compilar, sin tocar el código. En el binario de otro sistema, <code>go version -m</code> muestra <code>GOOS=linux</code> y <code>GOARCH=arm64</code> (o <code>windows</code> y <code>amd64</code>), aunque lo hayas compilado en tu máquina; cada binario pesa entre 8 y 9 MB, y con <code>-s -w</code> baja a unos 6 MB. Y el binario de tu propio sistema corre sin instalar nada más: imprime la tabla del verificador (las milésimas varían de una corrida a otra).</p></div></section>
+<section><h2>Imágenes de contenedor mínimas</h2><div class="prose"><p>Un <b>contenedor</b> (<i>container</i>) empaqueta un programa con lo que necesita para correr, y se ejecuta aislado en el servidor; cómo funcionan por dentro está en <a href="https://aaramirez.github.io/devops/04-contenedores.html" target="_blank" rel="noopener">DevOps, capítulo 4</a>. Un programa en Python pide, dentro de su imagen, el intérprete y todas sus bibliotecas; uno de Java, la JVM. Uno de Go, que ya es un archivo completo, puede viajar en una imagen que <b>solo contiene ese archivo</b>.</p><p>La receta se llama Dockerfile de <b>varias etapas</b> (<i>multi-stage build</i>): una primera etapa compila con todo el SDK (<i>Software Development Kit</i>, el paquete de herramientas) de Go, y una segunda, vacía, recibe solo el binario. Este es el que acompaña al capítulo (<code>cap09-herramientas/Dockerfile</code>); el curso <b>no pide construirlo</b>, es para leer:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">FROM golang:1.27 AS construir</span>
+<span class="ln">WORKDIR /src</span>
+<span class="ln">COPY . .</span>
+<span class="ln">RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=1.0.0" -o /verificador ./cmd/verificador</span>
+<span class="ln"></span>
+<span class="ln">FROM scratch</span>
+<span class="ln">COPY --from=construir /verificador /verificador</span>
+<span class="ln">COPY servicios.txt /servicios.txt</span>
+<span class="ln">ENTRYPOINT ["/verificador"]</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div></div><figure class="fig fig-flujo" id="09-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 340" style="min-width:740px" role="img" aria-label="Un Dockerfile de varias etapas. A la izquierda, la etapa construir parte de la imagen golang 1.27, que trae el compilador y todas las herramientas de Go (cientos de megabytes): copia el código y ejecuta go build con CGO_ENABLED=0 para producir un binario estático. Solo ese binario pasa, con COPY --from, a la etapa final, que parte de scratch, una imagen vacía: sin shell, sin certificados y sin zona horaria. La imagen final pesa lo que pesa el binario, unos 6 megabytes con los símbolos de depuración quitados. El compilador y el código fuente se quedan en la primera etapa y no viajan a producción.">
+<defs>
+<marker id="f09d6-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<rect x="20" y="30" width="360" height="270" rx="12" class="caja" stroke-dasharray="5 4"/>
+<text x="36" y="54" class="t t-xs t-m" text-anchor="start">ETAPA 1 · FROM golang:1.27 AS construir</text>
+<rect x="40" y="70" width="320" height="50" rx="8" class="c-tra" />
+<text x="200" y="92" class="t t-s t-b k-tra" text-anchor="middle">el SDK de Go entero</text>
+<text x="200" y="110" class="t t-xs t-m" text-anchor="middle">compilador, herramientas, biblioteca estándar: cientos de MB</text>
+<rect x="40" y="132" width="320" height="50" rx="8" class="c-apl" />
+<text x="200" y="154" class="t t-s t-b k-apl" text-anchor="middle">COPY . .   (el código fuente)</text>
+<text x="200" y="172" class="t t-xs t-m" text-anchor="middle">no llega a producción</text>
+<rect x="40" y="194" width="320" height="50" rx="8" class="c-red" />
+<text x="200" y="214" class="t t-s t-mono k-red" text-anchor="middle">CGO_ENABLED=0 go build …</text>
+<text x="200" y="232" class="t t-xs t-m" text-anchor="middle">produce /verificador, estático</text>
+<rect x="520" y="30" width="360" height="270" rx="12" class="caja" stroke-dasharray="5 4"/>
+<text x="536" y="54" class="t t-xs t-m" text-anchor="start">ETAPA 2 · FROM scratch</text>
+<rect x="540" y="70" width="320" height="50" rx="8" class="caja" />
+<text x="700" y="92" class="t t-s t-b" text-anchor="middle">scratch: una imagen vacía</text>
+<text x="700" y="110" class="t t-xs t-m" text-anchor="middle">sin shell, sin certificados, sin zona horaria</text>
+<rect x="540" y="132" width="320" height="50" rx="8" class="c-red" />
+<text x="700" y="154" class="t t-s t-mono k-red" text-anchor="middle">/verificador</text>
+<text x="700" y="172" class="t t-xs t-m" text-anchor="middle">unos 6 MB (con -s -w)</text>
+<rect x="540" y="194" width="320" height="50" rx="8" class="c-apl" />
+<text x="700" y="214" class="t t-s t-mono k-apl" text-anchor="middle">ENTRYPOINT [&quot;/verificador&quot;]</text>
+<text x="700" y="232" class="t t-xs t-m" text-anchor="middle">lo que corre el contenedor</text>
+<path d="M360 219C430 219 460 170 540 160" class="ln" marker-end="url(#f09d6-a)"/>
+<text x="450" y="186" class="t t-xs t-mono t-m" text-anchor="middle">COPY --from=construir</text>
+<text x="450" y="322" class="t t-xs t-m" text-anchor="middle">Solo viaja el binario: la imagen final pesa lo que pesa el binario.</text>
+</svg></div><figcaption><b>Un Dockerfile de varias etapas.</b> A la izquierda, la etapa <code>construir</code> parte de la imagen <code>golang:1.27</code>, con el compilador y todas las herramientas (cientos de megabytes): copia el código y compila con <code>CGO_ENABLED=0</code>. A la derecha, la etapa final parte de <code>scratch</code>, una imagen vacía sin shell, sin certificados y sin zona horaria, y recibe, con <code>COPY --from</code>, solo el binario (unos 6 MB con <code>-s -w</code>). El SDK y el código fuente se quedan en la primera etapa y no viajan a producción.</figcaption></figure><div class="prose"><p><code>scratch</code> es la imagen más pequeña posible, y por eso no trae nada. Eso tiene dos precios que conviene conocer. El primero: sin certificados de autoridades, el programa no puede verificar conexiones HTTPS (<i>HyperText Transfer Protocol Secure</i>, HTTP con cifrado); si el verificador revisara servicios por <code>https://</code>, habría que copiar los certificados desde la primera etapa. El segundo: no hay shell ni herramientas, así que no se puede «entrar» al contenedor a investigar. Por eso muchos equipos prefieren un punto intermedio, como las imágenes «distroless», que añaden lo mínimo común. Y un detalle de Go 1.25: dentro de un contenedor con un límite de CPU (<i>Central Processing Unit</i>, el procesador), el runtime ahora <b>respeta ese límite</b> al decidir cuántos hilos usa (<code>GOMAXPROCS</code>), en lugar de contar todos los núcleos de la máquina.</p></div><div class="ml"><b>En la práctica</b><p>Compara dos números, medidos en este capítulo. La imagen oficial <code>golang:1.27</code> (la que trae el compilador) pesa unos 320 MB comprimidos en su variante de Linux para procesadores de 64 bits, según Docker Hub el 11 de diciembre de 2026. El binario del verificador, que es lo único que viaja en la etapa final, pesa unos 6 MB. Eso importa en un clúster, donde cada nodo debe bajar la imagen antes de arrancar el contenedor: cuanto más pequeña, más rápido escala un servicio y menos superficie tiene para vulnerabilidades. Y como es un binario único, actualizar es reemplazar un archivo.</p></div></section>
+<section><h2><code>go generate</code>, <code>go doc</code> y <code>gopls</code> en el editor</h2><div class="prose"><p>Tres herramientas más completan el equipo. <b><code>go generate</code></b> corre los comandos que un archivo <code>.go</code> pide en comentarios especiales, como <code>//go:generate go run ./gen</code>, y sirve para generar código a partir de datos: una tabla, un esquema, un archivo de definición. No se ejecuta al compilar: lo corres tú, y el resultado se guarda en el repositorio, para que quien compile no necesite el generador. El proyecto tiene un ejemplo mínimo, <code>cap09-herramientas/estados/</code>: un archivo de texto con los estados HTTP (<i>HyperText Transfer Protocol</i>, el protocolo de la web) que le importan al verificador, y un pequeño programa que escribe una función <code>Describir</code> a partir de él.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">200 en pie</span>
+<span class="ln">503 caído</span>
+<span class="ln">504 sin respuesta a tiempo</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Al correr <code>go generate ./cap09-herramientas/...</code>, el programa de <code>gen/</code> lee ese archivo y escribe <code>estados_gen.go</code>, que empieza con el comentario <code>// Code generated by gen from estados.txt; DO NOT EDIT.</code> (esa frase, exactamente, es la marca que reconocen <code>gofmt</code>, los analizadores y los editores para tratar el archivo como generado):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func Describir(codigo int) string {</span>
+<span class="ln">	switch codigo {</span>
+<span class="ln">	case 200:</span>
+<span class="ln">		return "en pie"</span>
+<span class="ln">	case 503:</span>
+<span class="ln">		return "caído"</span>
+<span class="ln">	case 504:</span>
+<span class="ln">		return "sin respuesta a tiempo"</span>
+<span class="ln">	}</span>
+<span class="ln">	return "desconocido"</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p><b><code>go doc</code></b> muestra la documentación de cualquier paquete, tipo o función sin salir de la terminal, y sale de los mismos comentarios que usa pkg.go.dev: <code>go doc flag.Duration</code> imprime la firma y la descripción. Desde Go 1.25, <code>go doc -http</code> abre un servidor local de documentación en el navegador, y desde Go 1.27 acepta una versión (<code>go doc ejemplo.com/pkg@v1.2.3</code>). Por eso en Go los comentarios que empiezan con el nombre de lo que describen (<code>// Verificar pide la dirección…</code>) se escriben con cuidado: son la documentación.</p><p><b><code>gopls</code></b> es el <b>servidor de lenguaje</b> (<i>language server</i>) oficial de Go: un programa que cualquier editor puede consultar para completar código, saltar a la definición de un nombre, renombrar un símbolo en todo el proyecto, mostrar errores mientras escribes y formatear al guardar, usando el protocolo estándar que comparten muchos lenguajes. El mantenimiento es del equipo de Go, y las extensiones de Go para los editores más usados lo instalan solos. Todo lo que muestran es lo mismo que dicen <code>go build</code>, <code>go vet</code> y <code>gofmt</code>, porque por debajo corren las mismas piezas.</p></div></section>
+<section><h2>Lo que te llevas</h2><div class="prose"><p><b>Un formato único y un binario autocontenido: menos cosas que discutir y menos cosas que instalar.</b> El problema era pasarle el verificador a todo el equipo sin que nadie discutiera ni instalara nada. Las herramientas que vienen con Go lo resuelven. <code>go.mod</code> y la selección de versión mínima hacen que las dependencias no cambien solas, con <code>go.sum</code>, el proxy y la base de sumas comprobando que lo que se baja es lo que todos ven. <code>gofmt</code> impone un solo formato y <code>go vet</code> revisa el sentido; <code>staticcheck</code> y <code>go fix</code> se suman desde fuera. <code>cmd/</code> e <code>internal/</code> ordenan el proyecto, con una regla que hace cumplir el compilador. <code>go build</code> entrega un único archivo estático, y con <code>GOOS</code> y <code>GOARCH</code> salen los de otros sistemas desde una sola máquina; una imagen de contenedor puede llevar solo ese archivo. En el <a href="https://aaramirez.github.io/go/10-donde-brilla.html" target="_blank" rel="noopener">capítulo 10</a>, ese mismo verificador se convierte en un servicio HTTP, y se ve en qué otros lugares esto es lo que hace elegir Go.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>Tu proyecto pide <code>reintentos</code> v1.2.0 y <code>metricas</code> v1.1.0; la primera necesita <code>codec</code> 1.3.0 como mínimo, la segunda 1.2.0, y existe la 1.4.0. ¿Qué versión de <code>codec</code> usa Go y por qué?</summary><p>La 1.3.0: la selección de versión mínima toma la más alta de las versiones pedidas. La 1.4.0 existe, pero nadie la pide, así que no se usa hasta que alguien suba la dependencia.</p></details><details><summary>¿Para qué sirve <code>go.sum</code> y por qué no es un archivo de bloqueo?</summary><p>Guarda las sumas de verificación (hashes) de cada módulo y versión que se usó, para comprobar que no cambiaron. No elige versiones: eso lo hace <code>go.mod</code> con la selección de versión mínima.</p></details><details><summary>¿Qué hacen el proxy de módulos y la base de sumas, y qué pasa si el hash no coincide?</summary><p>El proxy guarda copias de cada versión publicada, para descargas rápidas y estables. La base de sumas es un registro público con el hash de cada versión. Si el hash que calcula tu <code>go</code> no coincide, se detiene con un error de seguridad.</p></details><details><summary>¿Cuál es la diferencia entre <code>gofmt</code> y <code>go vet</code>?</summary><p><code>gofmt</code> cambia el formato del archivo, con un único estilo y sin opciones; <code>go vet</code> no toca nada: busca construcciones que compilan pero casi seguro son un error, como un <code>Printf</code> con el verbo equivocado.</p></details><details><summary>¿Qué impide la carpeta <code>internal/</code> y quién lo hace cumplir?</summary><p>Que un paquete dentro de ella se importe desde fuera del árbol que cuelga de su carpeta padre. Lo hace cumplir el compilador, con el error <code>use of internal package … not allowed</code>.</p></details><details><summary>¿Qué lleva dentro un binario de Go y por qué se llama estático?</summary><p>El código del programa, la parte de la biblioteca estándar que usa y el runtime de Go (planificador y recolector de basura). Es estático porque todo lo que necesita está dentro del archivo: no hay intérprete ni bibliotecas que instalar (siempre que no se use cgo).</p></details><details><summary>Quieres el binario del verificador para un servidor Linux con procesador ARM, y tu máquina es Windows. ¿Qué haces?</summary><p>Compilas con <code>GOOS=linux</code> y <code>GOARCH=arm64</code> (en PowerShell, <code>$env:GOOS="linux"</code> y <code>$env:GOARCH="arm64"</code>, y después <code>Remove-Item Env:GOOS,Env:GOARCH</code>) y <code>go build</code>. No hace falta instalar otro compilador, pero el binario resultante solo se puede probar en una máquina Linux ARM.</p></details><details><summary>¿Por qué una imagen de contenedor para un programa en Go puede ser tan pequeña?</summary><p>Porque el binario ya lo contiene todo, así que la imagen final (<code>scratch</code> o similar) solo necesita ese archivo. El SDK de Go y el código fuente se quedan en la primera etapa del Dockerfile.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es el «vendoring» (<code>go mod vendor</code>) y cuándo conviene tener una copia de las dependencias dentro del repositorio?<small>Pista: busca «go mod vendor» en la referencia de módulos de go.dev.</small></li><li>¿Para qué sirve <code>go.work</code> y cuándo se usa un espacio de trabajo con varios módulos a la vez?<small>Pista: busca «Go workspaces tutorial».</small></li><li>¿Qué hace la directiva <code>retract</code> en <code>go.mod</code> y cuándo la usa el autor de un módulo para avisar de una versión mala?<small>Pista: busca «go.mod retract directive».</small></li><li>¿Qué es un ataque de «confusión de dependencias» y qué parte del diseño de Go (proxy, base de sumas, <code>GOPRIVATE</code>) lo dificulta?<small>Pista: busca «Go supply chain security blog».</small></li><li>¿Qué hace <code>-race</code> al compilar y por qué necesita cgo? ¿Cambia el tamaño del binario?<small>Pista: la herramienta aparece en el capítulo 7; busca «go build -race».</small></li><li>¿Por qué una imagen <code>alpine</code> (que usa la biblioteca de C <i>musl</i>, no <i>glibc</i>) puede dar problemas a un binario con cgo y no a uno con <code>CGO_ENABLED=0</code>?<small>Pista: busca «go alpine musl cgo».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://go.dev/ref/mod" target="_blank" rel="noopener">Go Modules Reference <small>la referencia oficial de módulos: <code>go.mod</code>, <code>go.sum</code>, el proxy, la base de sumas y la selección de versión mínima, en inglés</small></a><a class="vid" href="https://go.dev/doc/modules/layout" target="_blank" rel="noopener">Organizing a Go module <small>la guía oficial para ordenar paquetes, <code>cmd/</code> e <code>internal/</code>, en inglés</small></a><a class="vid" href="https://research.swtch.com/vgo-mvs" target="_blank" rel="noopener">Minimal Version Selection <small>el artículo de Russ Cox que describe la idea, en inglés</small></a><a class="vid" href="https://go.dev/blog/module-mirror-launch" target="_blank" rel="noopener">Module Mirror and Checksum Database Launched <small>el anuncio del proxy y de la base de sumas en el blog de Go, en inglés</small></a><a class="vid" href="https://staticcheck.dev/docs/getting-started/" target="_blank" rel="noopener">Staticcheck: getting started <small>cómo instalar y correr staticcheck, en inglés</small></a><a class="vid" href="https://go.dev/blog/generate" target="_blank" rel="noopener">Generating code <small>el artículo del blog de Go sobre <code>go generate</code>, en inglés</small></a><a class="vid" href="https://go.dev/doc/go1.26" target="_blank" rel="noopener">Go 1.26 Release Notes <small>las notas de la versión que renovó <code>go fix</code>, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="09-lab-1"]');
+  const $=s=>raiz.querySelector(s);
+  // Lo que pide cada versión (go.mod de cada módulo inventado).
+  const PIDE_A={'v1.0.0':'v1.0.0','v1.1.0':'v1.2.0','v1.2.0':'v1.3.0'};
+  const PIDE_B={'v1.0.0':'v1.1.0','v1.1.0':'v1.2.0'};
+  const VERS=['v1.0.0','v1.1.0','v1.2.0','v1.3.0','v1.4.0'];
+  const num=v=>VERS.indexOf(v);
+  const selA=$('#g9l1-a'),selB=$('#g9l1-b'),selC=$('#g9l1-c');
+  const ns='http://www.w3.org/2000/svg';
+  const el=(n,a,t)=>{const e=document.createElementNS(ns,n);for(const k in a)e.setAttribute(k,a[k]);if(t!=null)e.textContent=t;return e;};
+  function nodo(svg,x,y,w,h,t1,t2,cl){
+    svg.appendChild(el('rect',{x:x,y:y,width:w,height:h,rx:9,'class':cl||'g9l1-nodo'}));
+    svg.appendChild(el('text',{x:x+w/2,y:y+h/2-(t2?2:-4),'text-anchor':'middle','class':'g9l1-mono'},t1));
+    if(t2)svg.appendChild(el('text',{x:x+w/2,y:y+h/2+14,'text-anchor':'middle','class':'g9l1-m g9l1-mono'},t2));
+  }
+  function calcular(){
+    const a=selA.value,b=selB.value,c=selC.value;
+    const pedidas=[{quien:'reintentos '+a,v:PIDE_A[a]},{quien:'metricas '+b,v:PIDE_B[b]}];
+    if(c)pedidas.push({quien:'tu go.mod',v:c});
+    const gana=pedidas.reduce((m,p)=>num(p.v)>num(m)?p.v:m,pedidas[0].v);
+    return {a,b,c,pedidas,gana};
+  }
+  function dibujar(r){
+    const svg=$('#g9l1-svg');svg.textContent='';
+    // aristas
+    const ar=(d,gana)=>svg.appendChild(el('path',{d:d,'class':'g9l1-arista'+(gana?' g9l1-gana':'')}));
+    ar('M150 66C190 66 190 40 230 40');ar('M150 100C190 100 190 130 230 130');
+    const gA=num(r.pedidas[0].v)===num(r.gana),gB=num(r.pedidas[1].v)===num(r.gana);
+    ar('M400 40C450 40 450 70 490 78',gA);ar('M400 130C450 130 450 100 490 92',gB);
+    if(r.c){ar('M85 116C85 186 540 186 550 112',num(r.c)===num(r.gana));}
+    nodo(svg,20,50,130,66,'verificador','tu módulo','g9l1-nodo');
+    nodo(svg,230,12,170,56,'reintentos '+r.a,'pide codec '+r.pedidas[0].v);
+    nodo(svg,230,102,170,56,'metricas '+r.b,'pide codec '+r.pedidas[1].v);
+    nodo(svg,490,56,130,56,'codec '+r.gana,'la elegida','g9l1-nodo-c');
+    svg.appendChild(el('text',{x:20,y:200,'class':'g9l1-m'},'VERSIONES PUBLICADAS DE codec'));
+    VERS.forEach((v,i)=>{
+      const x=20+i*122,pedida=r.pedidas.some(p=>p.v===v),elegida=v===r.gana;
+      svg.appendChild(el('rect',{x:x,y:212,width:110,height:40,rx:8,'class':elegida?'g9l1-v-elegida':(pedida?'g9l1-v-pedida':'g9l1-v')}));
+      svg.appendChild(el('text',{x:x+55,y:237,'text-anchor':'middle','class':'g9l1-mono'+(elegida?' g9l1-v-elegida-t':'')},v));
+      svg.appendChild(el('text',{x:x+55,y:270,'text-anchor':'middle','class':'g9l1-m'},elegida?'elegida':(pedida?'pedida, pero hay otra mayor':'nadie la pide')));
+    });
+    svg.appendChild(el('text',{x:20,y:306,'class':'g9l1-m'},'La regla: de todas las versiones pedidas, se usa la más alta. No la más nueva que exista.'));
+  }
+  function actualizar(){
+    const r=calcular();dibujar(r);
+    const lista=r.pedidas.map(p=>p.quien+' pide '+p.v).join('; ');
+    const ultima=VERS[VERS.length-1];
+    let txt='Se piden estas versiones de codec: '+lista+'. La selección de versión mínima toma la más alta de las pedidas: '+r.gana+'. ';
+    if(r.gana===ultima){
+      txt+='Aquí coincide con la última publicada ('+ultima+') porque tu go.mod la pidió; con go get ejemplo.com/codec@latest tú decidiste subir.';
+    }else{
+      txt+='La última publicada es '+ultima+', pero nadie la pide, así que Go no la usa: tu compilación no cambia sola porque salga una versión nueva.';
+    }
+    txt+=' Es lo que diría go list -m all para ejemplo.com/codec: '+r.gana+'.';
+    $('#g9l1-out').textContent=txt;
+  }
+  [selA,selB,selC].forEach(e=>e.addEventListener('change',actualizar));
+  $('#g9l1-latest').addEventListener('click',()=>{selC.value='v1.4.0';actualizar();});
+  $('#g9l1-reiniciar').addEventListener('click',()=>{selA.value='v1.2.0';selB.value='v1.1.0';selC.value='';actualizar();});
+  actualizar();
+})();
+</script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="09-lab-2"]');
+  const $=s=>raiz.querySelector(s);
+  // Tamaños medidos (bytes) de cmd/verificador con Go 1.27.5: [normal, con -ldflags="-s -w" -trimpath].
+  const D={
+    'linux/amd64':[8821309,5968032],'linux/arm64':[8198061,5570720],'linux/arm':[8605442,5963936],
+    'linux/386':[8589751,5841056],'linux/riscv64':[8142400,5308576],
+    'windows/amd64':[8963584,6162432],'windows/arm64':[8187392,5594624],'windows/386':[8795648,6019072],
+    'darwin/amd64':[9021456,6112000],'darwin/arm64':[8440354,5680578]};
+  const ARQ={linux:['amd64','arm64','arm','386','riscv64'],windows:['amd64','arm64','386'],darwin:['arm64','amd64']};
+  const SO={linux:'Linux',windows:'Windows',darwin:'macOS'};
+  const orden=Object.keys(D).sort((a,b)=>D[b][0]-D[a][0]);
+  const mb=n=>(n/1e6).toFixed(1).replace('.',',')+' MB';
+  const maq=$('#g9l2-maq'),so=$('#g9l2-os'),arq=$('#g9l2-arq'),strip=$('#g9l2-strip');
+  Object.keys(ARQ).forEach(k=>{const o=document.createElement('option');o.value=k;o.textContent=k;so.appendChild(o);});
+  function llenarArq(){
+    const prev=arq.value;arq.textContent='';
+    ARQ[so.value].forEach(a=>{const o=document.createElement('option');o.value=a;o.textContent=a;arq.appendChild(o);});
+    if(ARQ[so.value].includes(prev))arq.value=prev;
+  }
+  so.value='linux';llenarArq();arq.value='arm64';
+  function corre(destino,m){
+    if(destino===m)return {si:true,t:'Corre aquí: es el mismo sistema y la misma arquitectura.'};
+    if(m==='windows/amd64'&&destino==='windows/386')return {si:true,t:'Corre aquí: Windows de 64 bits ejecuta programas de 32 bits.'};
+    if(m==='windows/amd64'&&destino==='windows/arm64')return {si:false,t:'No corre aquí: es para Windows con procesador ARM.'};
+    if(m==='darwin/arm64'&&destino==='darwin/amd64')return {si:true,t:'Corre aquí con Rosetta 2, la traducción de Apple para programas de procesadores Intel.'};
+    if(m==='linux/amd64'&&destino==='linux/386')return {si:true,t:'Suele correr aquí, si el sistema tiene soporte para programas de 32 bits.'};
+    const [o,a]=destino.split('/');
+    return {si:false,t:'No corre aquí: es para '+SO[o]+' con '+a+'. Se copia a una máquina de ese tipo y allí corre sin instalar nada.'};
+  }
+  function dibujar(sel){
+    const svg=$('#g9l2-svg');svg.textContent='';
+    const ns='http://www.w3.org/2000/svg';
+    const el=(n,a,t)=>{const e=document.createElementNS(ns,n);for(const k in a)e.setAttribute(k,a[k]);if(t!=null)e.textContent=t;return e;};
+    const max=9100000,x0=118,w=430,h=22;
+    orden.forEach((k,i)=>{
+      const y=6+i*h+ (i? 0:0);
+      const g=el('g',{'class':k===sel?'g9l2-sel':''});
+      g.appendChild(el('text',{x:x0-8,y:y+14,'text-anchor':'end','class':'g9l2-et'},k));
+      g.appendChild(el('rect',{x:x0,y:y+2,width:D[k][0]/max*w,height:8,rx:2,'class':'g9l2-b1'}));
+      g.appendChild(el('rect',{x:x0,y:y+11,width:D[k][1]/max*w,height:8,rx:2,'class':'g9l2-b2'}));
+      g.appendChild(el('text',{x:x0+D[k][0]/max*w+6,y:y+10},mb(D[k][0])));
+      g.appendChild(el('text',{x:x0+D[k][1]/max*w+6,y:y+19},mb(D[k][1])));
+      svg.appendChild(g);
+      if(k===sel)svg.insertBefore(el('rect',{x:2,y:y,width:636,height:h,rx:5,'class':'g9l2-fila-q'}),svg.firstChild);
+    });
+  }
+  function actualizar(){
+    const d=so.value+'/'+arq.value,m=maq.value;
+    const ext=so.value==='windows'?'.exe':'';
+    const nombre='verificador-'+so.value+'-'+arq.value+ext;
+    const flags=strip.checked?' -trimpath -ldflags="-s -w"':'';
+    let cmd;
+    if(m.startsWith('windows')){
+      $('#g9l2-rot-cmd').textContent='El comando en PowerShell';
+      cmd='$env:GOOS="'+so.value+'"\n$env:GOARCH="'+arq.value+'"\ngo build'+flags+' -o '+nombre+' ./cmd/verificador\nRemove-Item Env:GOOS,Env:GOARCH';
+    }else{
+      $('#g9l2-rot-cmd').textContent='El comando en macOS y Linux';
+      cmd='GOOS='+so.value+' GOARCH='+arq.value+' go build'+flags+' -o '+nombre+' ./cmd/verificador';
+    }
+    $('#g9l2-cmd').textContent=cmd;
+    const tam=D[d][strip.checked?1:0],c=corre(d,m);
+    const datos=$('#g9l2-datos');datos.textContent='';
+    [[nombre,'archivo que sale',''],[mb(tam),'tamaño',''],[c.si?'sí':'no','¿corre en tu máquina?',c.si?'g9l2-si':'g9l2-no']].forEach(([b,s,cl])=>{
+      const dv=document.createElement('div');dv.className='g9l2-dato '+cl;
+      const bb=document.createElement('b');bb.textContent=b;const ss=document.createElement('span');ss.textContent=s;
+      dv.appendChild(bb);dv.appendChild(ss);datos.appendChild(dv);
+    });
+    dibujar(d);
+    const ahorro=Math.round((1-D[d][1]/D[d][0])*100);
+    const txt=c.t+' Es un solo archivo de '+mb(tam)+(strip.checked?' (quitar los símbolos lo achica un '+ahorro+' %; la contrapartida es que el depurador y los rastros de pila pierden detalle)':'')+'. Compilar para '+d+' no necesita nada más que esas dos variables: el compilador de Go ya trae todos los destinos. Al compilar para otro sistema, cgo (la puerta a C) viene apagado por omisión: el binario no depende de ninguna biblioteca del sistema.';
+    $('#g9l2-out').textContent=txt;
+  }
+  [maq,arq,strip].forEach(e=>e.addEventListener('change',actualizar));
+  so.addEventListener('change',()=>{llenarArq();actualizar();});
+  actualizar();
+})();
+</script>
+</body>
+</html>

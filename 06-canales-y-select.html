@@ -1,0 +1,978 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Canales y select · Go · Go</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Go, el lenguaje que Google diseñó para servicios de red e infraestructura: simple a propósito, con errores como valores, interfaces implícitas y concurrencia con goroutines y canales, explicada con animaciones.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="canales-y-select">
+<header class="topbar"><a class="brand" href="index.html"><b>Go</b></a><span class="eyebrow">Curso visual e interactivo · Desarrollo de software</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 06 DE 10</span><h1>Canales y select</h1><p class="lede">El verificador concurrente de Gonzalo Zambrano funciona, pero tiene un truco: cada goroutine escribe su resultado en un lugar de una slice y `main` espera con un `WaitGroup`. Es suficiente para esperar a todos, pero no para hacer cosas más finas: mostrar cada resultado apenas llega, quedarse con el primero que responda, dejar de esperar a los 500 ms o limitar cuántas revisiones corren a la vez. Para eso Go tiene una pieza propia, el canal, y una instrucción para esperar varios a la vez, `select`. Este capítulo enseña las dos, el error que las acompaña (el bloqueo mutuo) y los tres patrones con los que se arma casi cualquier programa concurrente en Go.</p></header>
+<section><h2>El canal: enviar <code>&lt;-</code> y recibir</h2><div class="prose"><p>En el capítulo anterior, las cinco goroutines del verificador dejaban cada una su resultado en su propio lugar de una slice, y <code>main</code> los leía al final. Funciona, pero es una conversación torpe: <code>main</code> no sabe cuándo está listo cada resultado hasta que todos lo están. Lo natural sería que cada goroutine <b>entregara</b> su resultado a quien lo espera, apenas lo tenga. Go tiene una pieza hecha para eso.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en la ventanilla de una tienda de barrio por la que la dueña pasa los pedidos al repartidor. Entre los dos hay un mostrador: ella pone el pedido en el mostrador y el repartidor lo toma. Ninguno entra a la zona del otro ni toca sus cosas; solo comparten ese lugar de paso. Si el repartidor llega y el mostrador está vacío, espera. Si la dueña tiene un pedido y el mostrador está ocupado, espera. Ese mostrador es el <b>canal</b>.</p></div><div class="prose"><p>Un <b>canal</b> (<i>channel</i>) es un conducto tipado por el que una goroutine <b>envía</b> valores y otra los <b>recibe</b>. Se crea con <code>make</code>, y el tipo dice qué valores lleva:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">canal := make(chan servicios.Resultado) // un canal de Resultado</span>
+<span class="ln">canal &lt;- r                              // enviar: el valor r entra al canal</span>
+<span class="ln">r := &lt;-canal                            // recibir: sale un valor del canal</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La flecha <code>&lt;-</code> apunta hacia donde va el valor. Enviar y recibir <b>bloquean</b>: la goroutine que envía espera hasta que el valor pueda entregarse, y la que recibe espera hasta que haya un valor. Esa espera es lo que sincroniza a las dos sin candados ni contadores. Un canal también es un valor de primera clase: se guarda en una variable, se pasa a una función, se devuelve.</p><p>Se puede restringir un canal a un solo sentido en el tipo, para que el compilador compruebe que cada extremo hace lo suyo: <code>chan&lt;- T</code> solo envía y <code>&lt;-chan T</code> solo recibe. Es la forma de documentar en la firma de una función quién produce y quién consume:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func productor(salida chan&lt;- string) { salida &lt;- "pedidos" } // solo puede enviar</span>
+<span class="ln">func consumidor(entrada &lt;-chan string) { fmt.Println(&lt;-entrada) } // solo puede recibir</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Detrás de este diseño hay una idea con nombre propio, que la guía oficial <i>Effective Go</i> resume en una frase: «No te comuniques compartiendo memoria; comparte memoria comunicándote» (<i>Do not communicate by sharing memory; instead, share memory by communicating</i>). En vez de que dos goroutines lean y escriban la misma variable con candados, el valor <b>viaja</b> por un canal y, mientras viaja, solo una goroutine lo tiene. Si solo una goroutine tiene el valor a la vez, no hay carreras de datos. Este modelo viene de los <b>procesos secuenciales comunicantes</b> (CSP, <i>Communicating Sequential Processes</i>), que Tony Hoare publicó en 1978 y que el capítulo 1 presentó como una de las herencias de Go. Cuando de verdad hace falta compartir memoria, el capítulo 7 enseña <code>sync.Mutex</code>.</p></div><figure class="fig fig-flujo" id="06-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 360" style="min-width:740px" role="img" aria-label="Un canal conecta dos goroutines. A la izquierda, la goroutine emisora ejecuta canal &lt;- r; a la derecha, la receptora ejecuta r := &lt;-canal. Entre las dos, el canal dibujado como un tubo con una flecha: los valores viajan en un sentido. Debajo, los tres tipos de canal según su sentido: chan T envía y recibe, chan&lt;- T solo envía y &lt;-chan T solo recibe. Enviar y recibir bloquean hasta que el otro extremo esté listo.">
+<defs>
+<marker id="f06d1-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+<marker id="f06d1-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker>
+<marker id="f06d1-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker>
+<marker id="f06d1-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker>
+</defs>
+<rect x="30" y="60" width="220" height="90" rx="10" class="c-red" />
+<text x="140" y="88" class="t t-b k-red" text-anchor="middle" >goroutine emisora</text>
+<text x="140" y="118" class="t t-mono" text-anchor="middle" >canal &lt;- r</text>
+<text x="140" y="138" class="t t-xs t-m" text-anchor="middle" >enviar</text>
+<rect x="650" y="60" width="220" height="90" rx="10" class="c-enl" />
+<text x="760" y="88" class="t t-b k-enl" text-anchor="middle" >goroutine receptora</text>
+<text x="760" y="118" class="t t-mono" text-anchor="middle" >r := &lt;-canal</text>
+<text x="760" y="138" class="t t-xs t-m" text-anchor="middle" >recibir</text>
+<rect x="300" y="80" width="300" height="50" rx="25" class="c-tra" />
+<text x="450" y="101" class="t t-b k-tra" text-anchor="middle" >canal  (chan Resultado)</text>
+<text x="450" y="119" class="t t-xs t-m" text-anchor="middle" >un conducto tipado</text>
+<path d="M252 105H298" class="ln" marker-end="url(#f06d1-a)" style="stroke-width:2"/>
+<path d="M602 105H648" class="ln" marker-end="url(#f06d1-a)" style="stroke-width:2"/>
+<text x="450" y="54" class="t t-s t-m" text-anchor="middle" >el valor viaja de un lado al otro</text>
+<text x="20" y="196" class="t t-xs t-m" text-anchor="start" >EL SENTIDO SE PUEDE FIJAR EN EL TIPO</text>
+<rect x="20" y="210" width="270" height="60" rx="8" class="caja" />
+<text x="155" y="234" class="t t-b t-mono" text-anchor="middle" >chan T</text>
+<text x="155" y="256" class="t t-s t-m" text-anchor="middle" >↔  envía y recibe</text>
+<rect x="310" y="210" width="270" height="60" rx="8" class="caja" />
+<text x="445" y="234" class="t t-b t-mono" text-anchor="middle" >chan&lt;- T</text>
+<text x="445" y="256" class="t t-s t-m" text-anchor="middle" >→  solo envía</text>
+<rect x="600" y="210" width="270" height="60" rx="8" class="caja" />
+<text x="735" y="234" class="t t-b t-mono" text-anchor="middle" >&lt;-chan T</text>
+<text x="735" y="256" class="t t-s t-m" text-anchor="middle" >←  solo recibe</text>
+<rect x="20" y="292" width="860" height="50" rx="10" class="caja" />
+<text x="450" y="314" class="t t-s" text-anchor="middle" >Enviar y recibir bloquean: quien llega primero espera al otro.</text>
+<text x="450" y="332" class="t t-s t-m" text-anchor="middle" >Esa espera sincroniza a las dos goroutines, sin candados.</text>
+</svg></div><figcaption><b>Un canal conecta dos goroutines.</b> A la izquierda, la goroutine emisora, que ejecuta <code>canal &lt;- r</code>; a la derecha, la receptora, que ejecuta <code>r := &lt;-canal</code>. Entre las dos, el canal dibujado como un tubo con una flecha: los valores viajan en un sentido. Debajo, los tres tipos de canal según su sentido: <code>chan T</code> (envía y recibe), <code>chan&lt;- T</code> (solo envía) y <code>&lt;-chan T</code> (solo recibe). Una nota recuerda que enviar y recibir bloquean hasta que el otro extremo esté listo.</figcaption></figure></section>
+<section><h2>Canales sin búfer (cita) y con búfer (cola)</h2><div class="prose"><p><code>make(chan T)</code> crea un canal <b>sin búfer</b> (<i>unbuffered</i>): no guarda nada. Es una <b>cita</b>: enviar y recibir tienen que ocurrir a la vez, como una entrega en mano, y el primero en llegar espera al otro. El programa <code>cap06-canales-y-select/canal</code> lo muestra con un receptor que llega tarde a propósito:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">canal := make(chan string) // sin búfer: capacidad 0</span>
+<span class="ln">go func() {</span>
+<span class="ln">	for _, n := range nombres {</span>
+<span class="ln">		fmt.Println("emisor:   voy a enviar", n)</span>
+<span class="ln">		canal &lt;- n // se queda aquí hasta que alguien reciba</span>
+<span class="ln">		fmt.Println("emisor:   entregado", n)</span>
+<span class="ln">	}</span>
+<span class="ln">}()</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La salida deja ver la cita:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">emisor:   voy a enviar pedidos</span>
+<span class="ln">receptor: recibí pedidos</span>
+<span class="ln">emisor:   entregado pedidos</span>
+<span class="ln">emisor:   voy a enviar pagos</span>
+<span class="ln">receptor: recibí pagos</span>
+<span class="ln">emisor:   entregado pagos</span>
+<span class="ln">emisor:   voy a enviar inventario</span>
+<span class="ln">receptor: recibí inventario</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El emisor no puede decir «entregado» hasta que el receptor reciba. (La última línea del emisor, «entregado inventario», aparece solo a veces: <code>main</code> termina apenas imprime «recibí inventario» y, si la goroutine del emisor no alcanza a imprimir, se la lleva por delante. En unas 3 de 10 corridas salen las nueve líneas. Otra vez: cuando <code>main</code> acaba, acaba todo.)</p><p><code>make(chan T, n)</code> crea un canal <b>con búfer</b> (<i>buffered</i>) de capacidad <code>n</code>: una <b>cola</b> de <code>n</code> lugares. Enviar solo espera si la cola está llena, y recibir solo espera si está vacía. Los valores salen en el mismo orden en que entraron, el primero en entrar es el primero en salir. Es el buzón con espacio para varias cartas.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">cola := make(chan string, 3)</span>
+<span class="ln">cola &lt;- "pedidos" // no espera: hay lugar</span>
+<span class="ln">fmt.Println(len(cola), cap(cola)) // 1 3</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p><code>len(canal)</code> dice cuántos valores hay en la cola y <code>cap(canal)</code> cuántos caben. <code>cap06-canales-y-select/bufer</code> muestra cómo se llena y qué pasa con un cuarto envío, que se prueba con <code>select</code> y <code>default</code> para no quedarse bloqueado:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">envié pedidos    len=1 cap=3</span>
+<span class="ln">envié pagos      len=2 cap=3</span>
+<span class="ln">envié inventario len=3 cap=3</span>
+<span class="ln">la cola está llena: envios no cabe</span>
+<span class="ln">recibí pedidos    len=2</span>
+<span class="ln">recibí pagos      len=1</span>
+<span class="ln">recibí inventario len=0</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div></div><figure class="fig fig-comparacion" id="06-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 400" style="min-width:740px" role="img" aria-label="Sin búfer frente a con búfer. A la izquierda, un canal sin búfer: una cita. El emisor llega primero y espera; el receptor llega después; el valor pasa de uno al otro y los dos siguen. Capacidad 0. A la derecha, un canal con búfer de 3: una cola con tres lugares, dos ocupados. El emisor deja el valor y sigue sin esperar al receptor; solo se detiene si la cola se llena, y entonces el cuarto envío espera. Los valores salen en el orden en que entraron.">
+<defs>
+<marker id="f06d2-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+<marker id="f06d2-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker>
+<marker id="f06d2-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker>
+<marker id="f06d2-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker>
+</defs>
+<text x="20" y="26" class="t t-xs t-m" text-anchor="start" >SIN BÚFER: UNA CITA  ·  make(chan T)</text>
+<rect x="20" y="44" width="150" height="54" rx="8" class="c-red" />
+<text x="95" y="66" class="t t-b k-red" text-anchor="middle" >emisor</text>
+<text x="95" y="86" class="t t-s t-mono" text-anchor="middle" >canal &lt;- v</text>
+<rect x="280" y="44" width="150" height="54" rx="8" class="c-enl" />
+<text x="355" y="66" class="t t-b k-enl" text-anchor="middle" >receptor</text>
+<text x="355" y="86" class="t t-s t-mono" text-anchor="middle" >&lt;-canal</text>
+<rect x="190" y="56" width="70" height="30" rx="15" class="c-tra" />
+<text x="225" y="76" class="t t-xs k-tra" text-anchor="middle" >cap 0</text>
+<path d="M172 71H188" class="ln" marker-end="url(#f06d2-a)" />
+<path d="M262 71H278" class="ln" marker-end="url(#f06d2-a)" />
+<text x="24" y="134" class="t t-b k-oper" text-anchor="start" >①</text>
+<text x="48" y="134" class="t t-s" text-anchor="start" >El emisor llega primero y espera (bloqueado).</text>
+<text x="24" y="162" class="t t-b k-oper" text-anchor="start" >②</text>
+<text x="48" y="162" class="t t-s" text-anchor="start" >Llega el receptor: ya hay cita.</text>
+<text x="24" y="190" class="t t-b k-oper" text-anchor="start" >③</text>
+<text x="48" y="190" class="t t-s" text-anchor="start" >El valor pasa de mano en mano y los dos siguen.</text>
+<rect x="20" y="230" width="410" height="60" rx="8" class="caja" />
+<text x="225" y="252" class="t t-s" text-anchor="middle" >Los dos tienen que coincidir en el tiempo.</text>
+<text x="225" y="267" class="t t-s" text-anchor="middle" >Sirve para sincronizar: «ya recibí».</text>
+<path d="M450 20V380" class="vida" />
+<text x="470" y="26" class="t t-xs t-m" text-anchor="start" >CON BÚFER: UNA COLA  ·  make(chan T, 3)</text>
+<rect x="470" y="44" width="100" height="54" rx="8" class="c-red" />
+<text x="520" y="66" class="t t-b k-red" text-anchor="middle" >emisor</text>
+<text x="520" y="86" class="t t-s t-mono" text-anchor="middle" >canal &lt;- v</text>
+<rect x="780" y="44" width="100" height="54" rx="8" class="c-enl" />
+<text x="830" y="66" class="t t-b k-enl" text-anchor="middle" >receptor</text>
+<text x="830" y="86" class="t t-s t-mono" text-anchor="middle" >&lt;-canal</text>
+<rect x="590" y="50" width="170" height="42" rx="8" class="c-tra" />
+<rect x="596" y="56" width="50" height="30" rx="5" class="c-apl" />
+<text x="621" y="76" class="t t-xs" text-anchor="middle" >pedidos</text>
+<rect x="650" y="56" width="50" height="30" rx="5" class="c-apl" />
+<text x="675" y="76" class="t t-xs" text-anchor="middle" >pagos</text>
+<rect x="704" y="56" width="50" height="30" rx="5" class="caja" />
+<path d="M572 71H588" class="ln" marker-end="url(#f06d2-a)" />
+<path d="M762 71H778" class="ln" marker-end="url(#f06d2-a)" />
+<text x="675" y="112" class="t t-s t-mono" text-anchor="middle" >len = 2   cap = 3</text>
+<text x="474" y="148" class="t t-b k-oper" text-anchor="start" >①</text>
+<text x="498" y="148" class="t t-s" text-anchor="start" >El emisor deja el valor y sigue: no espera.</text>
+<text x="474" y="176" class="t t-b k-oper" text-anchor="start" >②</text>
+<text x="498" y="176" class="t t-s" text-anchor="start" >Mientras haya lugar, enviar no bloquea.</text>
+<text x="474" y="204" class="t t-b k-oper" text-anchor="start" >③</text>
+<text x="498" y="204" class="t t-s" text-anchor="start" >Si la cola se llena, el siguiente envío espera.</text>
+<text x="474" y="232" class="t t-b k-oper" text-anchor="start" >④</text>
+<text x="498" y="232" class="t t-s" text-anchor="start" >Salen en orden: el primero en entrar sale primero.</text>
+<rect x="470" y="270" width="410" height="20" rx="8" class="caja" />
+<text x="675" y="284" class="t t-xs t-m" text-anchor="middle" >Aguanta ráfagas, pero un búfer grande puede esconder un consumidor lento.</text>
+<rect x="20" y="316" width="860" height="64" rx="10" class="caja" />
+<text x="450" y="338" class="t t-s" text-anchor="middle" >Por defecto, sin búfer: obliga a sincronizar y es más fácil de razonar.</text>
+<text x="450" y="353" class="t t-s" text-anchor="middle" >Con búfer solo con una razón concreta: absorber ráfagas o dejar que una goroutine tardía entregue y termine.</text>
+</svg></div><figcaption><b>Sin búfer frente a con búfer.</b> Dos paneles. A la izquierda, un canal sin búfer: una cita. El emisor llega primero y espera con la mano extendida; el receptor llega después; el valor pasa de mano en mano y los dos siguen. Capacidad 0. A la derecha, un canal con búfer de 3: una cola con tres lugares, dos ocupados. El emisor deja el valor y sigue sin esperar al receptor; solo se detiene si la cola se llena (a la derecha, el cuarto envío espera). Los valores salen en el orden en que entraron.</figcaption></figure><div class="prose"><p>¿Cuál usar? <b>Sin búfer por defecto</b>: obliga a los dos lados a sincronizarse, y es más fácil razonar sobre él. <b>Con búfer</b> cuando hay una razón concreta: absorber ráfagas entre un productor y un consumidor que van a ritmos distintos, o, como veremos, dejar que una goroutine que llega tarde entregue su resultado y termine en vez de quedarse bloqueada para siempre. El búfer no es un lujo: esconde problemas. Un canal con un búfer grande puesto «para que no se trabe» suele ocultar un consumidor que no da abasto.</p></div><div class="lab" id="06-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Canales animados: productores y consumidores con y sin búfer, con cada mensaje viajando por el canal</h3></div><p class="hint">Elige el tamaño del búfer (0 es sin búfer), cuántos productores y consumidores hay y qué tan lento es el consumidor. Pulsa Iniciar y mira cómo viaja cada mensaje: los productores que quedan <b>bloqueados enviando</b> (el canal está lleno o no hay receptor) y los consumidores que <b>esperan</b> (el canal está vacío). Empieza con búfer 0, un productor y un consumidor lento, y después agrega búfer: mira cómo cambian los bloqueos y cuántos mensajes se entregan. Es una simulación por pasos, no una medición.</p><style>
+[id="06-lab-1"] .g6l1-svg{width:100%;max-width:640px;display:block;height:auto;margin:0 auto;font-family:var(--f-display)}
+[id="06-lab-1"] .g6l1-svg text{fill:var(--muted);font-size:11px}
+[id="06-lab-1"] .g6l1-svg .g6l1-t{fill:var(--ink);font-weight:700;font-size:12px}
+[id="06-lab-1"] .g6l1-svg .g6l1-m{font-family:var(--f-mono);fill:var(--ink);font-weight:700;font-size:10px}
+[id="06-lab-1"] .g6l1-barra{font:600 .78rem var(--f-display);color:var(--muted)}
+[id="06-lab-1"] .g6l1-datos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:8px}
+[id="06-lab-1"] .g6l1-dato{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 10px;display:grid;gap:2px;min-width:0}
+[id="06-lab-1"] .g6l1-dato b{font:700 1.15rem var(--f-display);color:var(--accent);font-variant-numeric:tabular-nums}
+[id="06-lab-1"] .g6l1-dato span{font:500 .72rem var(--f-display);color:var(--muted)}
+[id="06-lab-1"] .g6l1-dato.g6l1-mal b{color:var(--warm)}
+[id="06-lab-1"] .readout.texto{display:block;line-height:1.55}
+</style>
+<div class="opciones">
+  <label>Búfer del canal
+    <select id="g6l1-b" aria-label="Capacidad del búfer">
+      <option value="0" selected>0 (sin búfer: una cita)</option><option value="1">1</option><option value="3">3</option><option value="5">5</option>
+    </select></label>
+  <label>Productores
+    <select id="g6l1-np" aria-label="Cantidad de productores"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select></label>
+  <label>Consumidores
+    <select id="g6l1-nc" aria-label="Cantidad de consumidores"><option value="1" selected>1</option><option value="2">2</option><option value="3">3</option></select></label>
+  <label>Qué tan lento es el consumidor
+    <select id="g6l1-rc" aria-label="Duración de procesar un mensaje">
+      <option value="1">Rápido (1 paso por mensaje)</option><option value="3" selected>Medio (3 pasos)</option><option value="6">Lento (6 pasos)</option>
+    </select></label>
+  <label>Velocidad
+    <select id="g6l1-vel" aria-label="Velocidad de la animación">
+      <option value="1100">Lenta</option><option value="650" selected>Normal</option><option value="280">Rápida</option>
+    </select></label>
+</div>
+<div class="btns">
+  <button type="button" id="g6l1-paso">Paso</button>
+  <button type="button" id="g6l1-play" class="primary" aria-pressed="false">Iniciar</button>
+  <button type="button" id="g6l1-rein">Reiniciar</button>
+</div>
+<div class="g6l1-barra" id="g6l1-barra"></div>
+<svg class="g6l1-svg" id="g6l1-svg" viewBox="0 0 640 300" role="img" aria-label="Productores, canal y consumidores"></svg>
+<div class="g6l1-datos">
+  <div class="g6l1-dato"><b id="g6l1-d-e">0</b><span>mensajes enviados</span></div>
+  <div class="g6l1-dato"><b id="g6l1-d-r">0</b><span>mensajes procesados</span></div>
+  <div class="g6l1-dato g6l1-mal"><b id="g6l1-d-b">0%</b><span>del tiempo, productores bloqueados</span></div>
+  <div class="g6l1-dato g6l1-mal"><b id="g6l1-d-w">0%</b><span>del tiempo, consumidores esperando</span></div>
+</div>
+<div class="readout texto" aria-live="polite"><span id="g6l1-out"></span></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>La cita, la cola y el cierre</h3></div><p>Desde la carpeta <code>verificador-go</code>. No necesitas el simulador.</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go run ./cap06-canales-y-select/canal</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap06-canales-y-select/bufer</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap06-canales-y-select/cierre</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre <code>canal</code> y lee el orden de las líneas del emisor y del receptor.</span></li><li><span>En <code>cap06-canales-y-select/canal/main.go</code>, cambia <code>make(chan string)</code> por <code>make(chan string, 3)</code> y corre otra vez.</span></li><li><span>Corre <code>bufer</code>. Después cambia <code>make(chan string, 3)</code> por <code>make(chan string, 4)</code> y corre otra vez.</span></li><li><span>Corre <code>cierre</code> y lee la última línea.</span></li></ol><p><b>Qué observar:</b> con canal sin búfer, el «entregado» del emisor sale <b>después</b> del «recibí» del receptor: no hay entrega sin cita. Con búfer de 3, el emisor ya no espera: imprime los tres «voy a enviar» y «entregado» seguidos y es el receptor el que va a su ritmo. En <code>bufer</code> con capacidad 4, el cuarto envío sí cabe: desaparece el mensaje de «la cola está llena». En <code>cierre</code>, el <code>for … range</code> termina solo cuando el canal se cierra, y recibir de un canal cerrado da el valor cero y <code>ok=false</code>: <code>n="" ok=false</code>.</p></div></section>
+<section><h2>Cerrar un canal y recorrerlo con <code>range</code></h2><div class="prose"><p>¿Cómo sabe el receptor que ya no vienen más valores? El emisor lo anuncia con <code>close(canal)</code>: «no voy a enviar más». Después de cerrado:</p><ul><li><b>Recibir</b> de un canal cerrado <b>nunca bloquea</b>: primero entrega los valores que aún quedaran en la cola y después, el valor cero del tipo.</li><li>La forma <code>v, ok := &lt;-canal</code> distingue los dos casos: <code>ok</code> es <code>false</code> cuando el canal está cerrado y vacío.</li><li><b>Enviar</b> a un canal cerrado, o cerrarlo dos veces, provoca un <code>panic</code> (el capítulo 3 explicó qué es).</li></ul><p>El recorrido natural de un canal es <code>for … range</code>, que recibe valor tras valor y <b>sale cuando el canal está cerrado y vacío</b>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">go func() {</span>
+<span class="ln">	defer close(canal) // "no voy a enviar más"</span>
+<span class="ln">	for _, n := range []string{"pedidos", "pagos", "inventario"} {</span>
+<span class="ln">		canal &lt;- n</span>
+<span class="ln">	}</span>
+<span class="ln">}()</span>
+<span class="ln"></span>
+<span class="ln">for n := range canal { // sale del for cuando el canal está cerrado y vacío</span>
+<span class="ln">	fmt.Println("recibí", n)</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Hay una regla de oro, que evita la mayoría de los errores: <b>quien envía cierra, quien recibe no</b>. Solo el emisor sabe cuándo terminó; si el receptor cierra, un emisor que siga enviando provocará un <code>panic</code>. Y cuando hay varios emisores, nadie cierra «a mano»: se espera a que todos terminen (con un <code>WaitGroup</code>) y entonces se cierra una sola vez, como en el <i>worker pool</i> del final de este capítulo. Tampoco es obligatorio cerrar siempre: un canal que nadie recorre con <code>range</code> se limpia solo cuando ya nadie lo usa. Se cierra para <b>avisar</b>, no para liberar memoria.</p></div><figure class="fig fig-flujo" id="06-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 420" style="min-width:740px" role="img" aria-label="Cerrar un canal y recorrerlo con range. Dos carriles. En el del emisor: enviar pedidos, enviar pagos, enviar inventario y close(canal). En el del receptor: un bucle for range que repite: si hay valor, lo recibe y lo procesa; cuando el canal está cerrado y vacío, sale del for. Debajo, una nota: recibir de un canal cerrado da el valor cero y ok es falso; enviar a un canal cerrado provoca panic.">
+<defs>
+<marker id="f06d3-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+<marker id="f06d3-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker>
+<marker id="f06d3-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker>
+<marker id="f06d3-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker>
+</defs>
+<text x="20" y="26" class="t t-xs t-m" text-anchor="start" >EMISOR</text>
+<text x="590" y="26" class="t t-xs t-m" text-anchor="start" >RECEPTOR  ·  for n := range canal</text>
+<rect x="20" y="44" width="220" height="44" rx="8" class="c-red" />
+<text x="130" y="71" class="t t-mono t-s" text-anchor="middle" >canal &lt;- "pedidos"</text>
+<path d="M130 88V114" class="ln" marker-end="url(#f06d3-a)" />
+<rect x="20" y="114" width="220" height="44" rx="8" class="c-red" />
+<text x="130" y="141" class="t t-mono t-s" text-anchor="middle" >canal &lt;- "pagos"</text>
+<path d="M130 158V184" class="ln" marker-end="url(#f06d3-a)" />
+<rect x="20" y="184" width="220" height="44" rx="8" class="c-red" />
+<text x="130" y="211" class="t t-mono t-s" text-anchor="middle" >canal &lt;- "inventario"</text>
+<path d="M130 228V254" class="ln" marker-end="url(#f06d3-a)" />
+<rect x="20" y="254" width="220" height="44" rx="8" class="c-fis" />
+<text x="130" y="281" class="t t-mono t-s" text-anchor="middle" >close(canal)</text>
+<rect x="300" y="44" width="200" height="250" rx="30" class="c-tra" />
+<text x="400" y="64" class="t t-b k-tra" text-anchor="middle" >canal</text>
+<rect x="326" y="90" width="148" height="28" rx="6" class="caja" />
+<text x="400" y="109" class="t t-s t-mono" text-anchor="middle" >pedidos</text>
+<rect x="326" y="130" width="148" height="28" rx="6" class="caja" />
+<text x="400" y="149" class="t t-s t-mono" text-anchor="middle" >pagos</text>
+<rect x="326" y="170" width="148" height="28" rx="6" class="caja" />
+<text x="400" y="189" class="t t-s t-mono" text-anchor="middle" >inventario</text>
+<rect x="326" y="214" width="148" height="28" rx="6" class="c-fis" />
+<text x="400" y="233" class="t t-s k-fis" text-anchor="middle" >cerrado</text>
+<text x="400" y="270" class="t t-xs t-m" text-anchor="middle" >los valores salen en orden</text>
+<path d="M242 66H324" class="ln ln-d" marker-end="url(#f06d3-a)" />
+<path d="M242 136H324" class="ln ln-d" marker-end="url(#f06d3-a)" />
+<path d="M242 206H324" class="ln ln-d" marker-end="url(#f06d3-a)" />
+<path d="M242 254H324" class="ln ln-d" marker-end="url(#f06d3-a)" style="stroke:var(--warm);stroke-width:2"/>
+<rect x="560" y="52" width="300" height="50" rx="25" class="d-oper" />
+<text x="710" y="74" class="t t-b k-oper" text-anchor="middle" >¿llegó un valor?</text>
+<text x="710" y="91" class="t t-xs t-m" text-anchor="middle" >(el canal no está cerrado y vacío)</text>
+<path d="M502 77H558" class="ln" marker-end="url(#f06d3-a)" style="stroke-width:2"/>
+<path d="M710 102V142" class="ln" marker-end="url(#f06d3-a)" />
+<text x="718" y="126" class="t t-s t-m" text-anchor="start" >sí</text>
+<rect x="610" y="144" width="200" height="44" rx="8" class="c-enl" />
+<text x="710" y="171" class="t t-s" text-anchor="middle" >recibe n y lo procesa</text>
+<path d="M810 166H885V77H862" class="ln" marker-end="url(#f06d3-a)" />
+<text x="880" y="130" class="t t-xs t-m" text-anchor="end" >otra vuelta</text>
+<path d="M590 98V230" class="ln ln-d" marker-end="url(#f06d3-w)" style="stroke:var(--warm);stroke-width:2"/>
+<text x="598" y="215" class="t t-s k-warm" text-anchor="start" >no: cerrado y vacío</text>
+<rect x="560" y="232" width="300" height="48" rx="8" class="c-fis" />
+<text x="710" y="254" class="t t-s k-fis" text-anchor="middle" >sale del for</text>
+<text x="710" y="270" class="t t-xs t-m" text-anchor="middle" >el receptor termina solo</text>
+<rect x="20" y="316" width="860" height="88" rx="10" class="caja" />
+<text x="34" y="338" class="t t-xs t-m" text-anchor="start" >RECUERDA</text>
+<text x="34" y="358" class="t t-s" text-anchor="start" >Recibir de un canal cerrado nunca bloquea: da los valores que quedaban y luego el valor cero, con ok == false.</text>
+<text x="34" y="374" class="t t-s" text-anchor="start" >Enviar a un canal cerrado, o cerrarlo dos veces, provoca panic. Por eso: quien envía cierra, quien recibe no.</text>
+<text x="34" y="390" class="t t-s" text-anchor="start" >Con varios emisores: esperar a todos (WaitGroup) y cerrar una sola vez.</text>
+</svg></div><figcaption><b>Cerrar un canal y recorrerlo con <code>range</code>.</b> Un diagrama de flujo con dos carriles. En el del emisor: enviar «pedidos», enviar «pagos», enviar «inventario» y <code>close(canal)</code>. En el del receptor: un rombo «¿hay valor o está cerrado?» que repite: si hay valor, lo recibe y lo procesa y vuelve al rombo; si el canal está cerrado y vacío, sale del <code>for</code>. Una nota debajo: recibir de un canal cerrado da el valor cero y <code>ok == false</code>; enviar a uno cerrado provoca <code>panic</code>.</figcaption></figure></section>
+<section><h2><code>select</code>: esperar varios canales a la vez</h2><div class="prose"><p>Recibir de un canal espera <b>ese</b> canal. Pero a veces hay que esperar varios a la vez y reaccionar al primero que tenga algo: el primer servicio que responda, un resultado o un plazo que venció. Es para lo que sirve <code>select</code>. Se parece a un <code>switch</code>, pero cada caso es una operación de canal:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">select {</span>
+<span class="ln">case r := &lt;-canales[0]:</span>
+<span class="ln">	fmt.Println("primero en responder:", r)</span>
+<span class="ln">case r := &lt;-canales[1]:</span>
+<span class="ln">	fmt.Println("primero en responder:", r)</span>
+<span class="ln">case r := &lt;-canales[2]:</span>
+<span class="ln">	fmt.Println("primero en responder:", r)</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Las reglas, que vienen de la especificación del lenguaje:</p><ol class="steps"><li><span><code>select</code> <b>bloquea</b> hasta que al menos un caso pueda avanzar, y ejecuta solo ese.</span></li><li><span>Si <b>varios</b> casos están listos a la vez, elige <b>uno al azar</b> (de forma uniforme): ningún canal tiene prioridad ni pasa hambre.</span></li><li><span>Con un caso <code>default</code>, <code>select</code> <b>no bloquea</b>: si ningún canal está listo, ejecuta el <code>default</code> en el acto. Sirve para intentar sin esperar, como en el cuarto envío del programa <code>bufer</code>.</span></li><li><span>Un canal <code>nil</code> no está listo nunca: un caso con un canal <code>nil</code> queda desactivado. Es un truco para apagar un caso en un bucle.</span></li></ol></div><figure class="fig fig-flujo" id="06-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 400" style="min-width:740px" role="img" aria-label="select elige el primer canal que esté listo. A la izquierda, tres canales: pedidos, pagos e inventario, con el momento en que tendría datos cada uno: inventario a los 80 milisegundos, pedidos a los 120 y pagos a los 250. En el centro, el select toma el primero que llega, inventario, e ignora los demás. A la derecha, se ejecuta el caso de inventario. Debajo, tres reglas: con varios listos elige uno al azar; con default no bloquea; un canal nil nunca está listo.">
+<defs>
+<marker id="f06d4-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+<marker id="f06d4-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker>
+<marker id="f06d4-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker>
+<marker id="f06d4-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker>
+</defs>
+<rect x="20" y="40" width="190" height="54" rx="27" class="caja" />
+<text x="115" y="64" class="t t-s t-mono" text-anchor="middle" >canal pedidos</text>
+<text x="115" y="82" class="t t-xs t-m" text-anchor="middle" >tendría datos a los 120 ms</text>
+<path d="M212 67C260 67 280 150 330 150" class="ln" marker-end="url(#f06d4-a)" />
+<rect x="20" y="120" width="190" height="54" rx="27" class="caja" />
+<text x="115" y="144" class="t t-s t-mono" text-anchor="middle" >canal pagos</text>
+<text x="115" y="162" class="t t-xs t-m" text-anchor="middle" >tendría datos a los 250 ms</text>
+<path d="M212 147C260 147 280 150 330 150" class="ln" marker-end="url(#f06d4-a)" />
+<rect x="20" y="200" width="190" height="54" rx="27" class="c-enl" />
+<text x="115" y="224" class="t t-s t-mono" text-anchor="middle" >canal inventario</text>
+<text x="115" y="242" class="t t-xs t-m" text-anchor="middle" >tendría datos a los 80 ms</text>
+<path d="M212 227C260 227 280 150 330 150" class="ln" marker-end="url(#f06d4-g)" style="stroke:var(--good);stroke-width:2"/>
+<rect x="332" y="100" width="230" height="100" rx="12" class="c-red" />
+<text x="447" y="128" class="t t-b t-mono" text-anchor="middle" >select {</text>
+<text x="447" y="148" class="t t-s t-mono" text-anchor="middle" >case r := &lt;-pedidos</text>
+<text x="447" y="163" class="t t-s t-mono" text-anchor="middle" >case r := &lt;-pagos</text>
+<text x="447" y="178" class="t t-s t-mono" text-anchor="middle" >case r := &lt;-inventario</text>
+<text x="447" y="192" class="t t-b t-mono" text-anchor="middle" >}</text>
+<text x="447" y="88" class="t t-s t-m" text-anchor="middle" >espera a los tres a la vez</text>
+<path d="M564 150H650" class="ln" marker-end="url(#f06d4-g)" style="stroke:var(--good);stroke-width:2"/>
+<rect x="652" y="110" width="228" height="80" rx="10" class="c-enl" />
+<text x="766" y="134" class="t t-b k-enl" text-anchor="middle" >gana inventario (80 ms)</text>
+<text x="766" y="154" class="t t-s" text-anchor="middle" >ejecuta solo ese caso:</text>
+<text x="766" y="172" class="t t-s t-mono" text-anchor="middle" >«primero en responder»</text>
+<text x="447" y="232" class="t t-s t-m" text-anchor="middle" >los otros dos casos no se ejecutan</text>
+<rect x="20" y="262" width="270" height="98" rx="8" class="caja" />
+<text x="155" y="288" class="t t-b" text-anchor="middle" >Varios listos a la vez</text>
+<text x="155" y="312" class="t t-s t-m" text-anchor="middle" >elige uno AL AZAR (uniforme):</text>
+<text x="155" y="330" class="t t-s t-m" text-anchor="middle" >ningún canal tiene prioridad.</text>
+<rect x="310" y="262" width="270" height="98" rx="8" class="caja" />
+<text x="445" y="288" class="t t-b" text-anchor="middle" >Caso default</text>
+<text x="445" y="312" class="t t-s t-m" text-anchor="middle" >si ninguno está listo, ejecuta</text>
+<text x="445" y="330" class="t t-s t-m" text-anchor="middle" >el default sin esperar.</text>
+<rect x="600" y="262" width="270" height="98" rx="8" class="caja" />
+<text x="735" y="288" class="t t-b" text-anchor="middle" >Canal nil</text>
+<text x="735" y="312" class="t t-s t-m" text-anchor="middle" >nunca está listo: el caso</text>
+<text x="735" y="330" class="t t-s t-m" text-anchor="middle" >queda desactivado.</text>
+<text x="450" y="386" class="t t-s t-m" text-anchor="middle" >Sin default, select bloquea hasta que algún caso pueda avanzar.</text>
+</svg></div><figcaption><b><code>select</code> elige el primer canal que esté listo.</b> Una goroutine en el centro con un recuadro <code>select</code> y tres canales que le llegan: «pedidos», «pagos» e «inventario». Una línea de tiempo muestra cuándo tendría datos cada uno: inventario a los 80 ms, pedidos a los 120 ms y pagos a los 250 ms. <code>select</code> toma el primero que llega, inventario a los 80 ms, e ignora los demás. Debajo, dos variantes: con <code>default</code>, <code>select</code> no espera; con varios listos, elige uno al azar.</figcaption></figure><div class="prose"><p><code>cap06-canales-y-select/primero</code> lanza la revisión de <code>pedidos</code>, <code>pagos</code> e <code>inventario</code> y se queda con la primera que responda. Cada servicio tiene su canal <b>con búfer de 1</b>, para que las goroutines que lleguen tarde puedan dejar su resultado y terminar en vez de bloquearse sin nadie que las reciba. La salida es siempre la misma, porque inventario es el servicio más rápido:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">primero en responder: inventario      200      86 ms</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div></div></section>
+<section><h2>Plazos con <code>time.After</code> y canales que nunca se cierran</h2><div class="prose"><p>El caso más útil de <code>select</code> es poner un <b>plazo</b>. El paquete <code>time</code> ofrece <code>time.After(d)</code>, que devuelve un canal que recibe un valor cuando pasa el tiempo <code>d</code>. Combinado con <code>select</code>, es un cronómetro:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">resultados := make(chan servicios.Resultado, len(lista)) // con búfer para todos</span>
+<span class="ln">for _, s := range lista {</span>
+<span class="ln">	go func() { resultados &lt;- servicios.Verificar(context.Background(), cliente, s) }()</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">limite := 500 * time.Millisecond</span>
+<span class="ln">plazo := time.After(limite)</span>
+<span class="ln">llegaron := 0</span>
+<span class="ln">for llegaron &lt; len(lista) {</span>
+<span class="ln">	select {</span>
+<span class="ln">	case r := &lt;-resultados:</span>
+<span class="ln">		llegaron++</span>
+<span class="ln">		fmt.Println(r)</span>
+<span class="ln">	case &lt;-plazo:</span>
+<span class="ln">		fmt.Printf("plazo de %d ms agotado: llegaron %d de %d\n", limite.Milliseconds(), llegaron, len(lista))</span>
+<span class="ln">		return</span>
+<span class="ln">	}</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Ahora los resultados se muestran <b>a medida que llegan</b>, no en el orden de la lista. Con el simulador, <code>plazo</code> imprime:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">inventario      200      86 ms</span>
+<span class="ln">pedidos         200     126 ms</span>
+<span class="ln">envios          503     206 ms</span>
+<span class="ln">pagos           200     256 ms</span>
+<span class="ln">plazo de 500 ms agotado: llegaron 4 de 5</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Cuatro de cinco: <code>notificaciones</code>, que tarda 900 ms, no alcanzó. El verificador dejó de <b>esperar</b>, pero ojo con lo que no pasó: la goroutine de <code>notificaciones</code> <b>no recibió ninguna orden de detenerse</b>. En este programa corto el efecto no se ve, porque <code>main</code> retorna enseguida, el proceso termina, las conexiones se cierran y el simulador cancela la petición: el proceso se lleva a las goroutines. En un programa que sigue vivo, como un servidor, la goroutine seguiría su camino hasta que el servicio responda y entonces dejaría su resultado en el canal, que tiene búfer justamente para que no se quede bloqueada. Por eso el búfer importa en los programas largos. Dejar de esperar y cancelar el trabajo son cosas distintas, y cancelar de verdad es lo que enseña <code>context</code> en <a href="https://aaramirez.github.io/go/07-context-y-sincronizacion.html" target="_blank" rel="noopener">el capítulo 7</a>.</p><p>Esto lleva a la otra mitad del título de la sección: <b>canales que nunca se cierran</b> (o a los que nadie escribe). Una goroutine que espera en <code>&lt;-canal</code> y nunca recibirá nada se queda dormida para siempre. Si el programa sigue vivo, esa goroutine y su memoria quedan ahí: una <b>fuga</b>, la misma del capítulo anterior. Por eso hay dos hábitos: usar canales con búfer cuando quien envía puede llegar tarde, y asegurar que todo canal que alguien recorre con <code>range</code> tenga quien lo cierre.</p><p>Dos precisiones sobre <code>time.After</code> para quien lee código en uso:</p><ul><li>Hasta Go 1.22, un <code>time.After</code> dentro de un bucle largo mantenía vivo su temporizador (<i>timer</i>) hasta que vencía, y se usaba <code>time.NewTimer</code> con <code>Stop</code> para evitarlo. Desde <b>Go 1.23</b> (2024), los temporizadores que ya nadie referencia se liberan solos, aunque no se detengan, y su canal es sin búfer. Con el <code>go 1.25</code> de este proyecto, <code>time.After</code> en un bucle ya no es un problema.</li><li>Para algo que se repite cada cierto tiempo está <code>time.NewTicker</code>, que envía por su canal un valor en cada intervalo.</li></ul></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Quedarse con el primero y poner un plazo</h3></div><p>Necesitas <b>dos terminales</b> en la carpeta <code>verificador-go</code>. En la primera, el simulador (se detiene con Ctrl+C):</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go run ./cmd/simulador</code><button type="button" class="copiar">Copiar</button></div></div></div><p>En la segunda:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go run ./cap06-canales-y-select/primero</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap06-canales-y-select/plazo</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre <code>primero</code> varias veces. ¿Cuál sale siempre?</span></li><li><span>Corre <code>plazo</code> y mira en qué orden salen las líneas y cuántos servicios llegan.</span></li><li><span>En <code>cap06-canales-y-select/plazo/main.go</code> cambia <code>500 * time.Millisecond</code> (en la línea <code>limite := …</code>) por <code>250 * time.Millisecond</code> y corre otra vez. Después prueba con <code>1000 * time.Millisecond</code>.</span></li></ol><p><b>Qué observar:</b> <code>primero</code> imprime siempre <code>inventario</code> (80 ms), el más rápido de los tres. En <code>plazo</code>, las líneas salen por orden de llegada (inventario, pedidos, envios, pagos) y cierra con «plazo de 500 ms agotado: llegaron 4 de 5», porque solo <code>notificaciones</code> pasa de 500 ms. Con 250 ms es un caso de borde: <code>pagos</code> tarda justo 250 ms más lo que cuesta la red, así que llega apenas tarde y salen 3 de 5 (inventario, pedidos y envios) y el mensaje dice ahora «plazo de 250 ms agotado: llegaron 3 de 5», porque el plazo se imprime con la variable. Con 1000 ms llegan los cinco y el programa imprime «llegaron todos a tiempo». El plazo corta la espera, no el trabajo: aquí el trabajo muere porque el proceso termina, pero en un programa vivo seguiría.</p></div></section>
+<section><h2>Bloqueos mutuos (<i>deadlocks</i>): cuando todos esperan</h2><div class="prose"><p>Un <b>bloqueo mutuo</b> (<i>deadlock</i>) ocurre cuando <b>todas</b> las goroutines están esperando algo que solo otra goroutine dormida podría darles. Nadie avanza, y como nadie avanza, nadie despierta a nadie. La analogía es la de dos personas que se cruzan en un pasillo estrecho y cada una espera a que la otra le abra paso.</p><p>Go tiene un detector útil, aunque parcial: si <b>todas</b> las goroutines del programa están dormidas, el tiempo de ejecución lo sabe y detiene el programa con un mensaje claro y el código de salida 2. Si queda al menos una despierta (aunque sea esperando un temporizador, una conexión de red o trabajando para siempre), el detector no se activa y el programa simplemente se cuelga. El programa <code>cap06-canales-y-select/deadlock</code> reproduce <b>cuatro</b> bloqueos con <code>-caso 1</code> a <code>-caso 4</code>, y cada uno tiene su arreglo con <code>-arreglo</code>:</p><div class="tbl"><table><thead><tr><th>Caso</th><th>Qué hace el código</th><th>Por qué se bloquea</th><th>Arreglo</th></tr></thead><tbody><tr><td>1</td><td><code>main</code> envía a un canal sin búfer y nadie recibe</td><td>enviar espera a un receptor que no existe</td><td>un búfer de 1, o una goroutine que reciba</td></tr><tr><td>2</td><td><code>main</code> recorre con <code>range</code> un canal que nadie cierra</td><td>espera un valor más, o el cierre, que no llegan</td><td>que el emisor cierre con <code>close</code></td></tr><tr><td>3</td><td><code>wg.Add(2)</code> pero solo una goroutine llama a <code>Done</code></td><td><code>Wait</code> espera un contador que no llega a cero</td><td>un <code>Done</code> por cada <code>Add</code></td></tr><tr><td>4</td><td><code>main</code> espera a la goroutine y la goroutine espera a <code>main</code></td><td>espera circular: ninguno envía primero</td><td>que uno envíe primero</td></tr></tbody></table></div><p>Esto es lo que imprime el caso 1 (las rutas y las direcciones de memoria cambian en cada máquina):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">envío pedidos...</span>
+<span class="ln">fatal error: all goroutines are asleep - deadlock!</span>
+<span class="ln"></span>
+<span class="ln">goroutine 1 [chan send]:</span>
+<span class="ln">main.main()</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Y el caso 4, donde hay <b>dos</b> goroutines dormidas, cada una esperando a la otra:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">fatal error: all goroutines are asleep - deadlock!</span>
+<span class="ln"></span>
+<span class="ln">goroutine 1 [chan receive]:</span>
+<span class="ln">main.main()</span>
+<span class="ln"></span>
+<span class="ln">goroutine 19 [chan receive]:</span>
+<span class="ln">main.main.func4()</span>
+<span class="ln">created by main.main in goroutine 1</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Lo valioso del mensaje es la lista: cada goroutine con <b>en qué está dormida</b> entre corchetes (<code>chan send</code>, <code>chan receive</code>, <code>sync.WaitGroup.Wait</code>) y la línea de código donde quedó. Con eso se encuentra el nudo. El mismo problema, con candados, lo trata <a href="https://aaramirez.github.io/sistemas-operativos/08-interbloqueos.html" target="_blank" rel="noopener">Sistemas operativos, capítulo 8</a>.</p></div><figure class="fig fig-esquema" id="06-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 470" style="min-width:740px" role="img" aria-label="Cuatro bloqueos mutuos, cada uno con su causa y su arreglo. Caso 1: main envía a un canal sin búfer y nadie recibe (estado chan send). Caso 2: main recorre con range un canal cuyo emisor terminó sin cerrarlo (estado chan receive). Caso 3: main espera con Wait un contador que quedó en 1 porque falta un Done (estado sync.WaitGroup.Wait). Caso 4: main y una goroutine se esperan una a la otra en un ciclo (los dos en chan receive).">
+<defs>
+<marker id="f06d5-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+<marker id="f06d5-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker>
+<marker id="f06d5-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker>
+<marker id="f06d5-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker>
+</defs>
+<rect x="20" y="20" width="420" height="210" rx="10" class="caja" />
+<text x="34" y="44" class="t t-xs t-m" text-anchor="start" >CASO 1</text>
+<text x="90" y="44" class="t t-b t-s" text-anchor="start" >enviar sin receptor</text>
+<rect x="34" y="196" width="392" height="24" rx="6" class="c-enl" />
+<text x="230" y="212" class="t t-xs k-enl" text-anchor="middle" >Arreglo: un búfer de 1, o alguien que reciba</text>
+<rect x="50" y="80" width="110" height="60" rx="8" class="c-red" />
+<text x="105" y="104" class="t t-s t-mono" text-anchor="middle" >main</text>
+<text x="105" y="119" class="t t-s t-mono" text-anchor="middle" >canal &lt;- v</text>
+<path d="M162 110H250" class="ln ln-d" marker-end="url(#f06d5-w)" style="stroke:var(--warm);stroke-width:2"/>
+<rect x="252" y="86" width="90" height="48" rx="24" class="c-tra" />
+<text x="297" y="114" class="t t-s k-tra" text-anchor="middle" >canal</text>
+<text x="375" y="114" class="t t-s t-m" text-anchor="middle" >nadie</text>
+<text x="375" y="130" class="t t-s t-m" text-anchor="middle" >recibe</text>
+<text x="105" y="168" class="t t-xs k-warm" text-anchor="middle" >estado: chan send</text>
+<rect x="460" y="20" width="420" height="210" rx="10" class="caja" />
+<text x="474" y="44" class="t t-xs t-m" text-anchor="start" >CASO 2</text>
+<text x="530" y="44" class="t t-b t-s" text-anchor="start" >recorrer sin cerrar</text>
+<rect x="474" y="196" width="392" height="24" rx="6" class="c-enl" />
+<text x="670" y="212" class="t t-xs k-enl" text-anchor="middle" >Arreglo: que el emisor haga close</text>
+<rect x="480" y="80" width="100" height="60" rx="8" class="caja" stroke-dasharray="5 4"/>
+<text x="530" y="104" class="t t-s t-m" text-anchor="middle" >emisor</text>
+<text x="530" y="119" class="t t-s t-m" text-anchor="middle" >ya terminó</text>
+<rect x="620" y="86" width="80" height="48" rx="24" class="c-tra" />
+<text x="660" y="114" class="t t-s k-tra" text-anchor="middle" >canal</text>
+<text x="660" y="154" class="t t-xs k-warm" text-anchor="middle" >sin close</text>
+<path d="M582 110H618" class="ln" marker-end="url(#f06d5-a)" />
+<rect x="750" y="80" width="120" height="60" rx="8" class="c-red" />
+<text x="810" y="104" class="t t-s t-mono" text-anchor="middle" >main</text>
+<text x="810" y="119" class="t t-s t-mono" text-anchor="middle" >for range canal</text>
+<path d="M748 110H702" class="ln ln-d" marker-end="url(#f06d5-w)" style="stroke:var(--warm);stroke-width:2"/>
+<text x="810" y="168" class="t t-xs k-warm" text-anchor="middle" >estado: chan receive</text>
+<rect x="20" y="250" width="420" height="210" rx="10" class="caja" />
+<text x="34" y="274" class="t t-xs t-m" text-anchor="start" >CASO 3</text>
+<text x="90" y="274" class="t t-b t-s" text-anchor="start" >WaitGroup sin Done</text>
+<rect x="34" y="426" width="392" height="24" rx="6" class="c-enl" />
+<text x="230" y="442" class="t t-xs k-enl" text-anchor="middle" >Arreglo: un Done por cada Add</text>
+<rect x="40" y="306" width="110" height="60" rx="8" class="c-red" />
+<text x="95" y="330" class="t t-s t-mono" text-anchor="middle" >main</text>
+<text x="95" y="345" class="t t-s t-mono" text-anchor="middle" >wg.Wait()</text>
+<rect x="180" y="312" width="100" height="48" rx="8" class="c-fis" />
+<text x="230" y="334" class="t t-xs t-m" text-anchor="middle" >contador</text>
+<text x="230" y="352" class="t t-b k-fis" text-anchor="middle" >queda en 1</text>
+<path d="M152 336H178" class="ln ln-d" marker-end="url(#f06d5-w)" style="stroke:var(--warm);stroke-width:2"/>
+<rect x="310" y="290" width="120" height="34" rx="6" class="c-enl" />
+<text x="370" y="312" class="t t-s" text-anchor="middle" >g1: Done() ✓</text>
+<rect x="310" y="342" width="120" height="34" rx="6" class="caja" stroke-dasharray="5 4"/>
+<text x="370" y="364" class="t t-s k-warm" text-anchor="middle" >g2: falta Done</text>
+<text x="95" y="398" class="t t-xs k-warm" text-anchor="middle" >estado: sync.WaitGroup.Wait</text>
+<rect x="460" y="250" width="420" height="210" rx="10" class="caja" />
+<text x="474" y="274" class="t t-xs t-m" text-anchor="start" >CASO 4</text>
+<text x="530" y="274" class="t t-b t-s" text-anchor="start" >se esperan entre sí</text>
+<rect x="474" y="426" width="392" height="24" rx="6" class="c-enl" />
+<text x="670" y="442" class="t t-xs k-enl" text-anchor="middle" >Arreglo: que uno envíe primero</text>
+<rect x="500" y="308" width="120" height="56" rx="8" class="c-red" />
+<text x="560" y="332" class="t t-s t-mono" text-anchor="middle" >main</text>
+<text x="560" y="347" class="t t-s t-mono" text-anchor="middle" >&lt;-vuelta</text>
+<rect x="730" y="308" width="120" height="56" rx="8" class="c-tra" />
+<text x="790" y="332" class="t t-s t-mono" text-anchor="middle" >goroutine</text>
+<text x="790" y="347" class="t t-s t-mono" text-anchor="middle" >&lt;-ida</text>
+<path d="M622 324C660 300 690 300 728 324" class="ln ln-d" marker-end="url(#f06d5-w)" style="stroke:var(--warm);stroke-width:2"/>
+<path d="M728 350C690 376 660 376 622 350" class="ln ln-d" marker-end="url(#f06d5-w)" style="stroke:var(--warm);stroke-width:2"/>
+<text x="675" y="296" class="t t-xs t-m" text-anchor="middle" >espera a</text>
+<text x="675" y="392" class="t t-xs t-m" text-anchor="middle" >espera a</text>
+<text x="675" y="408" class="t t-xs k-warm" text-anchor="middle" >estado: chan receive en las dos</text>
+</svg></div><figcaption><b>Cuatro bloqueos mutuos, cada uno con su causa.</b> Cuatro recuadros. Caso 1: <code>main</code> con una flecha de envío hacia un canal sin búfer al que no llega nadie (estado <code>chan send</code>). Caso 2: <code>main</code> con <code>range</code> sobre un canal cuyo emisor ya terminó sin cerrarlo (estado <code>chan receive</code>). Caso 3: <code>main</code> en <code>Wait()</code> con un contador en 1 y ninguna goroutine viva que llame a <code>Done</code> (estado <code>sync.WaitGroup.Wait</code>). Caso 4: dos goroutines con flechas que se esperan una a la otra, formando un ciclo (los dos en <code>chan receive</code>). En cada uno, una etiqueta con el arreglo.</figcaption></figure><div class="lab" id="06-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Provoca un deadlock y mira dónde quedó bloqueada cada goroutine</h3></div><p class="hint">Elige uno de los cuatro casos y pulsa Ejecutar. Mira cómo avanza cada goroutine hasta quedarse dormida y qué dice Go cuando <b>todas</b> lo están: el mensaje <code>fatal error</code> y la lista de goroutines con su estado, que son los que imprimió el programa de verdad en esta máquina. Después activa «Aplicar el arreglo» y vuelve a ejecutar: el programa termina bien. Prueba los cuatro casos y compara en qué estado, <code>chan send</code>, <code>chan receive</code> o <code>sync.WaitGroup.Wait</code>, queda cada goroutine.</p><style>
+[id="06-lab-2"] .g6l2-rot{font:700 .7rem var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:4px}
+[id="06-lab-2"] .g6l2-gs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px;align-items:start}
+[id="06-lab-2"] .g6l2-g{border:1.5px solid var(--line);border-radius:10px;background:var(--card);overflow:hidden;min-width:0}
+[id="06-lab-2"] .g6l2-g.g6l2-duerme{border-color:var(--warm)}
+[id="06-lab-2"] .g6l2-g.g6l2-fin{border-color:var(--good)}
+[id="06-lab-2"] .g6l2-g.g6l2-corre{border-color:var(--accent)}
+[id="06-lab-2"] .g6l2-cab{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line);font:700 .8rem var(--f-display)}
+[id="06-lab-2"] .g6l2-ins{font:700 .68rem var(--f-display);letter-spacing:.05em;text-transform:uppercase;padding:2px 7px;border-radius:99px;background:var(--paper);color:var(--muted);white-space:nowrap}
+[id="06-lab-2"] .g6l2-duerme .g6l2-ins{background:var(--warm-soft);color:var(--warm)}
+[id="06-lab-2"] .g6l2-fin .g6l2-ins{background:var(--good-soft);color:var(--good)}
+[id="06-lab-2"] .g6l2-corre .g6l2-ins{background:var(--accent-soft);color:var(--accent)}
+[id="06-lab-2"] .g6l2-cod{font:500 .74rem/1.6 var(--f-mono);font-variant-ligatures:none;margin:0;padding:6px 0;overflow-x:auto}
+[id="06-lab-2"] .g6l2-ln{display:block;white-space:pre;padding:0 10px;border-left:3px solid transparent}
+[id="06-lab-2"] .g6l2-ln.g6l2-act{background:var(--accent-soft);border-left-color:var(--accent)}
+[id="06-lab-2"] .g6l2-duerme .g6l2-ln.g6l2-act{background:var(--warm-soft);border-left-color:var(--warm)}
+[id="06-lab-2"] .g6l2-cons{font:500 .76rem/1.5 var(--f-mono);font-variant-ligatures:none;background:var(--ink);color:var(--paper);border-radius:8px;padding:8px 12px;margin:0;min-height:4.4em;white-space:pre-wrap;overflow-wrap:anywhere}
+[id="06-lab-2"] .g6l2-cons .g6l2-fatal{color:var(--warm-soft);font-weight:700}
+[id="06-lab-2"] .g6l2-barra{font:600 .78rem var(--f-display);color:var(--muted)}
+[id="06-lab-2"] .readout.texto{display:block;line-height:1.55}
+[id="06-lab-2"] .opciones label.g6l2-chk{display:flex;flex-direction:row;align-items:center;gap:8px;font:600 .86rem var(--f-display);color:var(--ink);align-self:end;padding-bottom:6px}
+</style>
+<div class="opciones">
+  <label>Caso
+    <select id="g6l2-caso" aria-label="Caso de bloqueo">
+      <option value="1" selected>1 · Enviar sin receptor</option>
+      <option value="2">2 · Range sin close</option>
+      <option value="3">3 · WaitGroup sin Done</option>
+      <option value="4">4 · Se esperan entre sí</option>
+    </select></label>
+  <label class="g6l2-chk"><input type="checkbox" id="g6l2-fix"> Aplicar el arreglo</label>
+  <label>Velocidad
+    <select id="g6l2-vel" aria-label="Velocidad de la animación">
+      <option value="2000">Lenta</option><option value="1300" selected>Normal</option><option value="650">Rápida</option>
+    </select></label>
+</div>
+<div class="btns">
+  <button type="button" id="g6l2-paso">Paso</button>
+  <button type="button" id="g6l2-play" class="primary" aria-pressed="false">Iniciar</button>
+  <button type="button" id="g6l2-rein">Reiniciar</button>
+</div>
+<div class="g6l2-barra" id="g6l2-barra"></div>
+<div class="g6l2-gs" id="g6l2-gs"></div>
+<div><span class="g6l2-rot">Consola</span><pre class="g6l2-cons" id="g6l2-cons" aria-label="Consola del programa"></pre></div>
+<div class="readout texto" aria-live="polite"><span id="g6l2-out"></span></div></div></section>
+<section><h2>Patrones: tubería, <i>fan-out</i> y <i>fan-in</i>, grupo de trabajadores</h2><div class="prose"><p>Con goroutines, canales y <code>select</code> se arma casi cualquier programa concurrente. Tres patrones se repiten tanto que tienen nombre.</p><p><b>Tubería</b> (<i>pipeline</i>). Una serie de etapas conectadas por canales: cada etapa es una goroutine que lee de un canal de entrada, hace su trabajo y escribe en uno de salida. Quien produce cierra su canal al terminar, y la etapa siguiente lo recorre con <code>range</code>, de modo que el cierre se propaga solo hasta el final. <code>cap06-canales-y-select/tuberia</code> tiene tres etapas: generar los servicios, verificarlos y mostrarlos.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func generar(lista []servicios.Servicio) &lt;-chan servicios.Servicio {</span>
+<span class="ln">	salida := make(chan servicios.Servicio)</span>
+<span class="ln">	go func() {</span>
+<span class="ln">		defer close(salida)</span>
+<span class="ln">		for _, s := range lista {</span>
+<span class="ln">			salida &lt;- s</span>
+<span class="ln">		}</span>
+<span class="ln">	}()</span>
+<span class="ln">	return salida</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Cada etapa devuelve el canal de salida (<code>&lt;-chan</code>, solo lectura) y se encadenan como funciones: <code>verificar(cliente, generar(lista))</code>. La tubería separa el trabajo en pasos que se pueden cambiar o reutilizar, pero ojo: la etapa del medio tiene <b>una sola</b> goroutine, así que revisa un servicio a la vez y la tubería tarda lo mismo que la versión secuencial, unos 1,56 s. Para acelerarla hace falta el segundo patrón.</p><p><b>Fan-out y fan-in.</b> <i>Fan-out</i> (abanico de salida) es que <b>varias goroutines lean del mismo canal</b> y se repartan el trabajo; cada valor lo toma una sola. <i>Fan-in</i> (abanico de entrada) es que <b>varias goroutines escriban en el mismo canal</b> y un solo lector recoja lo de todas.</p><p><b>Grupo de trabajadores</b> (<i>worker pool</i>). Es el abanico con un número <b>fijo</b> de trabajadores: un canal de trabajos, N goroutines que lo leen y un canal de resultados donde dejan lo que hicieron. Es el patrón de este capítulo, y el que se usa cuando hay que <b>limitar</b> cuántas cosas corren a la vez (por ejemplo, para no abrir cien conexiones a la vez contra un servicio). El del verificador es así:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">trabajos := make(chan servicios.Servicio)</span>
+<span class="ln">resultados := make(chan servicios.Resultado)</span>
+<span class="ln"></span>
+<span class="ln">var wg sync.WaitGroup</span>
+<span class="ln">for range *n {</span>
+<span class="ln">	wg.Go(func() { // fan-out: todos los trabajadores leen del mismo canal</span>
+<span class="ln">		for s := range trabajos {</span>
+<span class="ln">			resultados &lt;- servicios.Verificar(context.Background(), cliente, s)</span>
+<span class="ln">		}</span>
+<span class="ln">	})</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">go func() { // el productor: reparte los trabajos y cierra el canal</span>
+<span class="ln">	defer close(trabajos)</span>
+<span class="ln">	for _, s := range lista {</span>
+<span class="ln">		trabajos &lt;- s</span>
+<span class="ln">	}</span>
+<span class="ln">}()</span>
+<span class="ln"></span>
+<span class="ln">go func() { // cuando todos los trabajadores terminan, se cierra el canal de resultados</span>
+<span class="ln">	wg.Wait()</span>
+<span class="ln">	close(resultados)</span>
+<span class="ln">}()</span>
+<span class="ln"></span>
+<span class="ln">for r := range resultados { // fan-in: un solo lector recoge lo de todos</span>
+<span class="ln">	fmt.Println(r)</span>
+<span class="ln">}</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 27 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Fíjate en la última pieza: una goroutine que espera con el <code>WaitGroup</code> y <b>recién entonces cierra</b> <code>resultados</code>. Es la regla de oro del capítulo aplicada a varios emisores: nadie cierra el canal hasta que todos hayan terminado, y <code>main</code> sale de su <code>for … range</code> cuando por fin se cierra. Si faltara ese cierre, <code>main</code> esperaría para siempre: el caso 2 de los bloqueos (y, como el verificador usa la red, Go no avisa de inmediato: mientras el cliente <b>HTTP</b> (<i>HyperText Transfer Protocol</i>, el protocolo de la web) tenga conexiones abiertas el detector no salta, y el programa parece colgado, como verás en la práctica).</p></div><figure class="fig fig-arquitectura" id="06-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 520" style="min-width:740px" role="img" aria-label="Tubería, abanico y grupo de trabajadores. Arriba, una tubería de tres etapas unidas por canales: generar, verificar y mostrar. Abajo, el grupo de trabajadores del verificador: el productor envía los cinco servicios al canal de trabajos; tres trabajadores leen del mismo canal (fan-out); cada uno deja su resultado en el canal de resultados; main los recoge (fan-in). Una goroutine aparte espera a los trabajadores con un WaitGroup y cierra el canal de resultados.">
+<defs>
+<marker id="f06d6-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+<marker id="f06d6-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker>
+<marker id="f06d6-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker>
+<marker id="f06d6-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--c-red)"/></marker>
+</defs>
+<text x="20" y="24" class="t t-xs t-m" text-anchor="start" >TUBERÍA: UNA ETAPA TRAS OTRA, UNIDAS POR CANALES</text>
+<rect x="20" y="44" width="180" height="54" rx="10" class="c-red" />
+<text x="110" y="68" class="t t-b t-mono k-red" text-anchor="middle" >generar</text>
+<text x="110" y="86" class="t t-xs t-m" text-anchor="middle" >lista → canal</text>
+<rect x="220" y="56" width="80" height="30" rx="15" class="c-tra" />
+<text x="260" y="76" class="t t-xs k-tra" text-anchor="middle" >canal</text>
+<path d="M202 71H218" class="ln" marker-end="url(#f06d6-a)" />
+<path d="M302 71H318" class="ln" marker-end="url(#f06d6-a)" />
+<rect x="320" y="44" width="180" height="54" rx="10" class="c-red" />
+<text x="410" y="68" class="t t-b t-mono k-red" text-anchor="middle" >verificar</text>
+<text x="410" y="86" class="t t-xs t-m" text-anchor="middle" >una goroutine</text>
+<rect x="520" y="56" width="80" height="30" rx="15" class="c-tra" />
+<text x="560" y="76" class="t t-xs k-tra" text-anchor="middle" >canal</text>
+<path d="M502 71H518" class="ln" marker-end="url(#f06d6-a)" />
+<path d="M602 71H618" class="ln" marker-end="url(#f06d6-a)" />
+<rect x="620" y="44" width="180" height="54" rx="10" class="c-red" />
+<text x="710" y="68" class="t t-b t-mono k-red" text-anchor="middle" >mostrar</text>
+<text x="710" y="86" class="t t-xs t-m" text-anchor="middle" >for range</text>
+<text x="450" y="122" class="t t-s t-m" text-anchor="middle" >Cada etapa cierra su canal al terminar y la siguiente lo recorre con range: el cierre viaja hasta el final.</text>
+<path d="M20 142H880" class="vida" />
+<text x="20" y="168" class="t t-xs t-m" text-anchor="start" >GRUPO DE TRABAJADORES: FAN-OUT Y FAN-IN</text>
+<rect x="20" y="262" width="120" height="54" rx="10" class="c-red" />
+<text x="80" y="284" class="t t-s" text-anchor="middle" >productor</text>
+<text x="80" y="299" class="t t-s" text-anchor="middle" >reparte y cierra</text>
+<rect x="170" y="270" width="90" height="38" rx="19" class="c-tra" />
+<text x="215" y="293" class="t t-s k-tra" text-anchor="middle" >trabajos</text>
+<path d="M142 289H168" class="ln" marker-end="url(#f06d6-a)" />
+<rect x="340" y="190" width="150" height="50" rx="10" class="c-enl" />
+<text x="415" y="212" class="t t-b k-enl" text-anchor="middle" >trabajador 1</text>
+<text x="415" y="230" class="t t-xs t-mono t-m" text-anchor="middle" >Verificar(s)</text>
+<path d="M262 289C300 289 300 215 338 215" class="ln" marker-end="url(#f06d6-a)" />
+<path d="M492 215C530 215 540 289 580 289" class="ln" marker-end="url(#f06d6-a)" />
+<rect x="340" y="270" width="150" height="50" rx="10" class="c-enl" />
+<text x="415" y="292" class="t t-b k-enl" text-anchor="middle" >trabajador 2</text>
+<text x="415" y="310" class="t t-xs t-mono t-m" text-anchor="middle" >Verificar(s)</text>
+<path d="M262 289C300 289 300 295 338 295" class="ln" marker-end="url(#f06d6-a)" />
+<path d="M492 295C530 295 540 289 580 289" class="ln" marker-end="url(#f06d6-a)" />
+<rect x="340" y="350" width="150" height="50" rx="10" class="c-enl" />
+<text x="415" y="372" class="t t-b k-enl" text-anchor="middle" >trabajador 3</text>
+<text x="415" y="390" class="t t-xs t-mono t-m" text-anchor="middle" >Verificar(s)</text>
+<path d="M262 289C300 289 300 375 338 375" class="ln" marker-end="url(#f06d6-a)" />
+<path d="M492 375C530 375 540 289 580 289" class="ln" marker-end="url(#f06d6-a)" />
+<text x="300" y="178" class="t t-xs k-oper" text-anchor="middle" >fan-out</text>
+<text x="545" y="178" class="t t-xs k-oper" text-anchor="middle" >fan-in</text>
+<rect x="582" y="270" width="100" height="38" rx="19" class="c-tra" />
+<text x="632" y="293" class="t t-s k-tra" text-anchor="middle" >resultados</text>
+<path d="M684 289H718" class="ln" marker-end="url(#f06d6-a)" />
+<rect x="720" y="262" width="160" height="54" rx="10" class="c-red" />
+<text x="800" y="284" class="t t-s t-mono" text-anchor="middle" >main</text>
+<text x="800" y="299" class="t t-s t-mono" text-anchor="middle" >for r := range resultados</text>
+<rect x="340" y="436" width="340" height="56" rx="10" class="d-sis" />
+<text x="510" y="456" class="t t-s t-mono" text-anchor="middle" >goroutine aparte: wg.Wait()</text>
+<text x="510" y="471" class="t t-s t-mono" text-anchor="middle" >y luego close(resultados)</text>
+<path d="M415 436V402" class="ln ln-d" marker-end="url(#f06d6-a)" />
+<path d="M510 436C560 400 600 340 632 310" class="ln ln-d" marker-end="url(#f06d6-a)" />
+<text x="20" y="466" class="t t-s t-m" text-anchor="start" >Un trabajador toma el</text>
+<text x="20" y="482" class="t t-s t-m" text-anchor="start" >siguiente trabajo apenas</text>
+<text x="20" y="498" class="t t-s t-m" text-anchor="start" >queda libre.</text>
+<text x="720" y="452" class="t t-s t-m" text-anchor="start" >Con N trabajadores corren</text>
+<text x="720" y="468" class="t t-s t-m" text-anchor="start" >a lo sumo N revisiones</text>
+<text x="720" y="484" class="t t-s t-m" text-anchor="start" >a la vez.</text>
+</svg></div><figcaption><b>Tubería, abanico y grupo de trabajadores.</b> Arriba, una tubería de tres etapas: generar, verificar y mostrar, unidas por canales. Abajo, el grupo de trabajadores del verificador: el productor envía los cinco servicios al canal de trabajos; tres trabajadores leen del mismo canal (<i>fan-out</i>); cada uno deja su resultado en el canal de resultados; <code>main</code> los recoge (<i>fan-in</i>). Una goroutine aparte espera a los trabajadores con un <code>WaitGroup</code> y cierra el canal de resultados.</figcaption></figure><div class="prose"><p>El número de trabajadores decide el tiempo. Con los cinco servicios del verificador y las demoras de la tabla, el reparto es una cuenta: con un trabajador tarda la suma (unos 1,55 s); con dos, uno atiende <code>pedidos</code>, <code>inventario</code> y <code>envios</code> mientras el otro hace <code>pagos</code> y después <code>notificaciones</code> (900 ms), y tarda unos 1,15 s; con tres, unos 1,02 s; con cuatro, unos 0,98 s; y con cinco no hay más ganancia, porque el total es el del más lento: unos 0,9 s. Más trabajadores que trabajos no sirve de nada, y más trabajadores que lo que el servicio de destino aguanta puede hacer daño. Elegir el número es una decisión de diseño.</p></div><div class="lab" id="06-lab-3"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Arma un worker pool: cambia el número de trabajadores y mira el rendimiento y la cola</h3></div><p class="hint">Elige cuántos trabajadores hay (de 1 a 8) y qué trabajos hay en el canal: los cinco servicios del verificador o veinte revisiones (cada servicio, cuatro veces). Pulsa Iniciar: cada trabajador toma el siguiente trabajo de la cola apenas queda libre, y verás la cola de trabajos pendientes vaciarse y una barra por trabajador. Mira el tiempo total, cuánto más rápido es que con un solo trabajador y qué porcentaje del tiempo estuvo ocupado cada uno. Con los cinco servicios, desde cinco trabajadores ya no ganas nada. Los tiempos son los de la cuenta con las demoras de la tabla; en la terminal salen unos milisegundos más.</p><style>
+[id="06-lab-3"] .g6l3-svg{width:100%;max-width:640px;display:block;height:auto;margin:0 auto;font-family:var(--f-display)}
+[id="06-lab-3"] .g6l3-svg text{fill:var(--muted);font-size:11px}
+[id="06-lab-3"] .g6l3-svg .g6l3-t{fill:var(--ink);font-weight:700}
+[id="06-lab-3"] .g6l3-svg .g6l3-m{font-family:var(--f-mono);font-size:10px;fill:var(--ink)}
+[id="06-lab-3"] .g6l3-datos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px}
+[id="06-lab-3"] .g6l3-dato{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 10px;display:grid;gap:2px;min-width:0}
+[id="06-lab-3"] .g6l3-dato b{font:700 1.15rem var(--f-display);color:var(--accent);font-variant-numeric:tabular-nums}
+[id="06-lab-3"] .g6l3-dato span{font:500 .72rem var(--f-display);color:var(--muted)}
+[id="06-lab-3"] .g6l3-dato.g6l3-bien b{color:var(--good)}
+[id="06-lab-3"] .readout.texto{display:block;line-height:1.55}
+</style>
+<div class="ctls">
+  <label class="ctl"><span>Trabajadores (goroutines que leen el canal de trabajos)</span><output id="g6l3-n-o">3</output>
+    <input type="range" id="g6l3-n" min="1" max="8" step="1" value="3" aria-label="Cantidad de trabajadores"></label>
+</div>
+<div class="opciones">
+  <label>Trabajos en el canal
+    <select id="g6l3-carga" aria-label="Trabajos">
+      <option value="1" selected>Los 5 servicios</option>
+      <option value="4">20 revisiones (4 por servicio)</option>
+    </select></label>
+  <label>Velocidad
+    <select id="g6l3-vel" aria-label="Velocidad de la animación">
+      <option value="9000">Lenta</option><option value="5000" selected>Normal</option><option value="2200">Rápida</option>
+    </select></label>
+</div>
+<div class="btns">
+  <button type="button" id="g6l3-play" class="primary" aria-pressed="false">Iniciar</button>
+  <button type="button" id="g6l3-fin">Ir al final</button>
+  <button type="button" id="g6l3-rein">Reiniciar</button>
+</div>
+<svg class="g6l3-svg" id="g6l3-svg" viewBox="0 0 640 330" role="img" aria-label="La cola de trabajos y una línea de tiempo por trabajador"></svg>
+<div class="g6l3-datos">
+  <div class="g6l3-dato g6l3-bien"><b id="g6l3-d-t">—</b><span>tiempo total (simulado)</span></div>
+  <div class="g6l3-dato"><b id="g6l3-d-s">—</b><span>veces más rápido que con 1 trabajador</span></div>
+  <div class="g6l3-dato"><b id="g6l3-d-u">—</b><span>tiempo ocupado de los trabajadores</span></div>
+  <div class="g6l3-dato"><b id="g6l3-d-c">—</b><span>trabajos que esperan en la cola ahora</span></div>
+</div>
+<div class="readout texto" aria-live="polite"><span id="g6l3-out"></span></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Una tubería y un grupo de trabajadores</h3></div><p>Con el simulador corriendo en otra terminal (<code>go run ./cmd/simulador</code>), desde la carpeta <code>verificador-go</code>:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go run ./cap06-canales-y-select/tuberia</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap06-canales-y-select/pool -trabajadores 1</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap06-canales-y-select/pool -trabajadores 2</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap06-canales-y-select/pool -trabajadores 3</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap06-canales-y-select/pool -trabajadores 5</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre <code>tuberia</code> y anota el total.</span></li><li><span>Corre <code>pool</code> con 1, 2, 3 y 5 trabajadores, y anota el total de cada uno.</span></li><li><span>Corre <code>pool -trabajadores 2</code> tres veces y mira el orden de las líneas.</span></li><li><span>Para ver el bloqueo del cierre: en <code>cap06-canales-y-select/pool/main.go</code> pon en comentario la línea <code>close(resultados)</code> y corre <code>pool</code> otra vez. Restaura la línea después.</span></li></ol><p><b>Qué observar:</b> <code>tuberia</code> tarda unos 1,56 s, lo mismo que el verificador secuencial, porque su etapa del medio es una sola goroutine. El grupo baja el total así: 1 trabajador, unos 1,58 s; 2, unos 1,16 s; 3, unos 1,03 s; 5, unos 0,90 s. Las líneas salen por orden de llegada, que cambia de una corrida a otra (con 2 trabajadores, <code>pedidos</code> e <code>inventario</code> se alternan). Sin <code>close(resultados)</code> el programa imprime los cinco resultados y <b>se queda colgado</b>: <code>main</code> espera un sexto valor que nunca llegará. Puedes cortar con Ctrl+C, o esperar unos 90 segundos. Fíjate en que Go no avisa de inmediato con <code>fatal error</code>: el cliente HTTP mantiene conexiones abiertas con sus propias goroutines, y el detector de bloqueos, que solo salta cuando nada del programa puede avanzar, no se activa. Tras unos 90 s (el <code>IdleConnTimeout</code> del transporte por omisión, que cierra las conexiones inactivas) las goroutines del cliente terminan y entonces sí sale <code>fatal error: all goroutines are asleep - deadlock!</code> con código 2. Un bloqueo mutuo que avisa tarde es más difícil de encontrar.</p></div><div class="ml"><b>En la práctica</b><p>Los programas de infraestructura escritos en Go usan estos patrones sin llamarlos así. Un servidor de red limita las conexiones que atiende a la vez con un grupo de trabajadores; un proceso que recorre miles de archivos reparte el recorrido en un abanico y recoge los resultados en un solo canal; y un servicio que consulta tres réplicas se queda con la primera respuesta usando <code>select</code>, como <code>primero</code>. El blog oficial de Go tiene un artículo clásico, «Go Concurrency Patterns: Pipelines and cancellation», que muestra la tubería y el abanico con un ejemplo completo, y el capítulo siguiente agrega lo que le falta a todos estos patrones: una forma de <b>cancelar</b> el trabajo que ya nadie espera.</p></div></section>
+<section><h2>Lo que te llevas</h2><div class="prose"><p><b>Comunicar por canales y coordinar con <code>select</code>: tubería, <i>fan-out</i>, <i>fan-in</i> y <i>worker pool</i>.</b> El problema era que el verificador concurrente del capítulo anterior solo sabía esperar a todos. Un <b>canal</b> deja que una goroutine <i>entregue</i> un valor a otra: sin búfer es una cita (los dos esperan al otro), con búfer es una cola (solo espera si está llena o vacía). Quien envía cierra, y quien recibe recorre el canal con <code>range</code> hasta que se cierra. <b><code>select</code></b> espera varios canales a la vez, elige el primero listo y con <code>time.After</code> pone plazos, aunque dejar de esperar no cancela el trabajo (eso es del capítulo 7). Si todas las goroutines quedan esperando, hay un <b>bloqueo mutuo</b>, y Go lo detiene con la lista de lo que cada una esperaba. Con estas piezas se arman los patrones de siempre: la <b>tubería</b> de etapas conectadas, el <b>abanico</b> de varios lectores sobre un mismo canal y el <b>grupo de trabajadores</b>, que limita cuántas tareas corren a la vez. Queda lo que ningún canal resuelve: cancelar el trabajo cuando ya no hace falta y proteger la memoria cuando de verdad se comparte, en el capítulo <a href="https://aaramirez.github.io/go/07-context-y-sincronizacion.html" target="_blank" rel="noopener">07 Context y sincronización</a>.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué diferencia hay entre un canal sin búfer y uno con búfer?</summary><p>El canal sin búfer no guarda nada: enviar y recibir ocurren a la vez, como una cita, y el primero en llegar espera al otro. El canal con búfer tiene una cola de capacidad fija: enviar solo espera si la cola está llena y recibir solo espera si está vacía.</p></details><details><summary>¿Quién debe cerrar un canal y qué pasa si se envía a uno cerrado?</summary><p>Lo cierra quien envía, porque solo él sabe cuándo terminó. Enviar a un canal cerrado, o cerrarlo dos veces, provoca un <code>panic</code>. Recibir de uno cerrado nunca bloquea: da los valores pendientes y luego el valor cero con <code>ok == false</code>.</p></details><details><summary>¿Cuándo termina un <code>for … range</code> sobre un canal?</summary><p>Cuando el canal está cerrado y ya no quedan valores en él. Si nadie lo cierra, el <code>for</code> espera para siempre.</p></details><details><summary>Si dos casos de un <code>select</code> están listos a la vez, ¿cuál se ejecuta?</summary><p>Uno elegido al azar, con probabilidad uniforme. Así ningún canal tiene prioridad ni se queda sin atender.</p></details><details><summary>¿Para qué sirve el caso <code>default</code> de un <code>select</code>?</summary><p>Para no bloquearse: si ningún canal está listo, se ejecuta el <code>default</code> en el acto. Sirve para intentar enviar o recibir sin esperar.</p></details><details><summary>¿Por qué el verificador de <code>plazo</code> usa un canal de resultados con búfer de <code>len(lista)</code>?</summary><p>Para que la goroutine que termina después de vencido el plazo pueda dejar su resultado y terminar. Con un canal sin búfer, nadie lo recibiría y esa goroutine quedaría bloqueada para siempre: una fuga.</p></details><details><summary>¿Qué detecta Go como bloqueo mutuo y qué no?</summary><p>Detecta que todas las goroutines del programa están dormidas, y detiene el programa con <code>fatal error: all goroutines are asleep - deadlock!</code> y su estado. Si queda alguna despierta (esperando un temporizador o la red, por ejemplo), no lo detecta y el programa se cuelga.</p></details><details><summary>¿Por qué con 5 servicios no se gana nada con más de 5 trabajadores?</summary><p>Porque solo hay 5 trabajos: el tiempo total ya es el del trabajo más lento (<code>notificaciones</code>, unos 0,9 s), y un trabajador extra no tiene nada que hacer.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es CSP, el modelo de Hoare de 1978, y en qué se parece y en qué se diferencia de los canales de Go?<small>Pista: busca «Communicating Sequential Processes Hoare 1978».</small></li><li>¿Qué diferencias hay entre <code>time.After</code>, <code>time.NewTimer</code> y <code>context.WithTimeout</code>, y cuándo conviene cada uno?<small>Pista: lee la documentación del paquete <code>time</code> y la de <code>context.WithTimeout</code>.</small></li><li>¿Cómo se implementa un canal por dentro (<code>hchan</code>) y qué papel tiene el planificador cuando una goroutine se bloquea en él?<small>Pista: busca «Go channel implementation hchan runtime/chan.go».</small></li><li>¿Qué es un semáforo y cómo se imita con un canal con búfer para limitar cuántas tareas corren a la vez?<small>Pista: busca «Go semaphore buffered channel».</small></li><li>¿Qué diferencia hay entre un <code>sync.Mutex</code> y un canal y cuándo conviene cada uno?<small>Pista: busca la entrada «Mutex or channel?» en la wiki de Go, «Go Wiki MutexOrChannel».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://go.dev/doc/effective_go#concurrency" target="_blank" rel="noopener">Effective Go: Concurrency <small>la guía oficial: goroutines, canales, «compartir memoria comunicándose» y los canales de canales, en inglés</small></a><a class="vid" href="https://go.dev/blog/codelab-share" target="_blank" rel="noopener">Share Memory By Communicating <small>el artículo del blog de Go que explica el lema con un ejemplo, en inglés</small></a><a class="vid" href="https://go.dev/blog/pipelines" target="_blank" rel="noopener">Go Concurrency Patterns: Pipelines and cancellation <small>tubería, abanico y cancelación, con código completo, en inglés</small></a><a class="vid" href="https://go.dev/ref/spec#Select_statements" target="_blank" rel="noopener">La especificación: instrucciones select <small>las reglas exactas de <code>select</code>, en inglés</small></a><a class="vid" href="https://go.dev/ref/spec#Channel_types" target="_blank" rel="noopener">La especificación: tipos de canal <small>direcciones, búfer y cierre, en inglés</small></a><a class="vid" href="https://go.dev/doc/go1.23" target="_blank" rel="noopener">Notas de Go 1.23: cambios en los temporizadores <small>por qué <code>time.After</code> ya no pierde memoria, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="06-lab-1"]');
+  const $=s=>raiz.querySelector(s);
+  const RP=2,FIN=60;     // un productor tarda 2 pasos en crear un mensaje; la corrida termina a los 60 pasos
+  let B,NP,NC,RC,E,corriendo=false,ultimo=0,intervalo=650,inicioPaso=0,aviso='';
+  const pct=(a,b)=>b?Math.round(100*a/b)+'%':'0%';
+  const ys=n=>n===1?[150]:(n===2?[95,205]:[55,150,245]);
+  function nuevo(){
+    B=+$('#g6l1-b').value;NP=+$('#g6l1-np').value;NC=+$('#g6l1-nc').value;RC=+$('#g6l1-rc').value;
+    E={t:0,id:0,prod:[],cons:[],cola:[],enviados:0,hechos:0,bloq:0,espera:0,pasosP:0,pasosC:0,msgs:{}};
+    for(let i=0;i<NP;i++)E.prod.push({est:'prod',cd:RP,msg:null});
+    for(let i=0;i<NC;i++)E.cons.push({est:'espera',cd:0,msg:null});
+    aviso='Los productores crean un mensaje cada 2 pasos. Pulsa Paso o Iniciar para verlos viajar por el canal.';
+  }
+  // posición de reposo de un mensaje según dónde está
+  function posProd(i){return [148,ys(NP)[i]];}
+  function posCons(i){return [498,ys(NC)[i]];}
+  function posCola(k){const w=Math.min(34,170/Math.max(B,1)),x=320-B*w/2+w*k+w/2;return [x,150];}
+  function dest(m,x,y){const o=E.msgs[m];o.x=x;o.y=y;}
+  function crear(i){
+    E.id++;const m=E.id;const p=posProd(i);
+    E.msgs[m]={id:m,x:p[0],y:p[1],px:p[0],py:p[1]};E.enviados++;return m;
+  }
+  function paso(){
+    if(E.t>=FIN)return;
+    E.t++;const ev=[];
+    Object.values(E.msgs).forEach(o=>{o.px=o.x;o.py=o.y;});
+    E.prod.forEach((p,i)=>{if(p.est==='prod'){p.cd--;if(p.cd<=0){p.msg=crear(i);p.est='tiene';ev.push('El productor '+(i+1)+' creó el mensaje '+p.msg);}}});
+    E.cons.forEach((c,j)=>{if(c.est==='proc'){c.cd--;if(c.cd<=0){E.hechos++;delete E.msgs[c.msg];ev.push('El consumidor '+(j+1)+' terminó el mensaje '+c.msg);c.msg=null;c.est='espera';}}});
+    let cambio=true;
+    while(cambio){
+      cambio=false;
+      E.cons.forEach((c,j)=>{
+        if(c.est==='espera'&&B>0&&E.cola.length>0){
+          const m=E.cola.shift();c.msg=m;c.est='proc';c.cd=RC;const q=posCons(j);dest(m,q[0],q[1]);cambio=true;
+          E.cola.forEach((mm,k)=>{const q2=posCola(k);dest(mm,q2[0],q2[1]);});
+        }
+      });
+      E.prod.forEach((p,i)=>{
+        if(p.msg===null)return;
+        if(B>0){
+          if(E.cola.length<B){const m=p.msg;E.cola.push(m);const q=posCola(E.cola.length-1);dest(m,q[0],q[1]);p.msg=null;p.est='prod';p.cd=RP;cambio=true;}
+          else p.est='bloq';
+        }else{
+          const j=E.cons.findIndex(c=>c.est==='espera');
+          if(j>=0){const c=E.cons[j];const m=p.msg;c.msg=m;c.est='proc';c.cd=RC;const q=posCons(j);dest(m,q[0],q[1]);p.msg=null;p.est='prod';p.cd=RP;cambio=true;ev.push('Cita: el mensaje '+m+' pasa del productor '+(i+1)+' al consumidor '+(j+1));}
+          else p.est='bloq';
+        }
+      });
+    }
+    E.prod.forEach(p=>{E.pasosP++;if(p.est==='bloq')E.bloq++;});
+    E.cons.forEach(c=>{E.pasosC++;if(c.est==='espera')E.espera++;});
+    const nb=E.prod.filter(p=>p.est==='bloq').length,ne=E.cons.filter(c=>c.est==='espera').length;
+    let s='';
+    if(nb>0&&B===0)s='Hay '+nb+(nb===1?' productor bloqueado':' productores bloqueados')+' enviando: sin búfer, enviar espera a que un consumidor esté libre.';
+    else if(nb>0)s='El búfer está lleno ('+E.cola.length+' de '+B+') y hay '+nb+(nb===1?' productor bloqueado':' productores bloqueados')+': el búfer solo retrasó el bloqueo, porque el consumidor no da abasto.';
+    else if(ne>0&&E.cola.length===0)s=(ne===1?'Un consumidor espera':ne+' consumidores esperan')+': el canal está vacío.';
+    else s='Todos avanzan: nadie está bloqueado en este paso.';
+    if(B>0&&E.cola.length>0&&nb===0)s='Hay '+E.cola.length+' mensaje'+(E.cola.length===1?'':'s')+' en la cola del canal: el productor siguió sin esperar. '+s;
+    aviso=(ev.length?ev.join('. ')+'. ':'')+s;
+    if(E.t>=FIN){
+      aviso='Fin de la corrida ('+FIN+' pasos). Se enviaron '+E.enviados+' mensajes y se procesaron '+E.hechos+'. Los productores pasaron bloqueados el '+pct(E.bloq,E.pasosP)+' del tiempo y los consumidores esperaron el '+pct(E.espera,E.pasosC)+'. '+(B>0?'Con un búfer de '+B+' los productores se bloquean más tarde, pero un consumidor lento sigue limitando cuántos mensajes se procesan.':'Sin búfer, los productores esperan a los consumidores en cada envío.');
+      corriendo=false;
+    }
+    inicioPaso=performance.now();
+  }
+  function dibujar(alfa){
+    let h='';
+    const ysP=ys(NP),ysC=ys(NC);
+    // canal
+    if(B===0){
+      h+='<rect x="312" y="40" width="16" height="220" rx="8" style="fill:var(--paper);stroke:var(--accent);stroke-width:1.5;stroke-dasharray:4 3"/>';
+      h+='<text x="320" y="282" text-anchor="middle" class="g6l1-t">canal sin búfer: una cita</text>';
+    }else{
+      const w=Math.min(34,170/B),x=320-B*w/2;
+      h+='<rect x="'+(x-6)+'" y="126" width="'+(B*w+12)+'" height="48" rx="10" style="fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.5"/>';
+      for(let k=0;k<B;k++)h+='<rect x="'+(x+k*w+2)+'" y="132" width="'+(w-4)+'" height="36" rx="5" style="fill:var(--card);stroke:var(--line)"/>';
+      h+='<text x="320" y="282" text-anchor="middle" class="g6l1-t">canal con búfer de '+B+' ('+E.cola.length+' ocupados)</text>';
+    }
+    E.prod.forEach((p,i)=>{
+      const y=ysP[i];
+      const col=p.est==='bloq'?'var(--warm)':'var(--accent)';
+      h+='<rect x="10" y="'+(y-22)+'" width="118" height="44" rx="8" style="fill:'+(p.est==='bloq'?'var(--warm-soft)':'var(--card)')+';stroke:'+col+';stroke-width:1.5"/>';
+      h+='<text x="69" y="'+(y-4)+'" text-anchor="middle" class="g6l1-t">productor '+(i+1)+'</text>';
+      h+='<text x="69" y="'+(y+12)+'" text-anchor="middle" style="fill:'+(p.est==='bloq'?'var(--warm)':'var(--muted)')+'">'+(p.est==='bloq'?'bloqueado enviando':(p.est==='tiene'?'enviando':'preparando'))+'</text>';
+    });
+    E.cons.forEach((c,j)=>{
+      const y=ysC[j];
+      const col=c.est==='espera'?'var(--warm)':'var(--good)';
+      h+='<rect x="512" y="'+(y-22)+'" width="118" height="44" rx="8" style="fill:'+(c.est==='espera'?'var(--warm-soft)':'var(--good-soft)')+';stroke:'+col+';stroke-width:1.5"/>';
+      h+='<text x="571" y="'+(y-4)+'" text-anchor="middle" class="g6l1-t">consumidor '+(j+1)+'</text>';
+      h+='<text x="571" y="'+(y+12)+'" text-anchor="middle" style="fill:'+col+'">'+(c.est==='espera'?'esperando':'procesando')+'</text>';
+    });
+    Object.values(E.msgs).forEach(o=>{
+      const x=o.px+(o.x-o.px)*alfa,y=o.py+(o.y-o.py)*alfa;
+      h+='<circle cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="12" style="fill:var(--accent);stroke:var(--card);stroke-width:1.5"/>';
+      h+='<text x="'+x.toFixed(1)+'" y="'+(y+3.5).toFixed(1)+'" text-anchor="middle" style="fill:var(--card);font-weight:700;font-size:10px">'+o.id+'</text>';
+    });
+    $('#g6l1-svg').innerHTML=h;
+  }
+  function texto(){
+    $('#g6l1-barra').textContent='Paso '+E.t+' de '+FIN+' · los números dentro de los círculos son los mensajes';
+    $('#g6l1-d-e').textContent=E.enviados;$('#g6l1-d-r').textContent=E.hechos;
+    $('#g6l1-d-b').textContent=pct(E.bloq,E.pasosP);$('#g6l1-d-w').textContent=pct(E.espera,E.pasosC);
+    $('#g6l1-out').textContent=aviso;
+    const fin=E.t>=FIN;
+    $('#g6l1-paso').disabled=fin;
+    const pl=$('#g6l1-play');pl.textContent=corriendo?'Pausa':(fin?'Terminó':'Iniciar');pl.setAttribute('aria-pressed',corriendo?'true':'false');pl.disabled=fin&&!corriendo;
+  }
+  function cuadro(t){
+    if(corriendo){
+      if(!ultimo)ultimo=t;
+      if(t-inicioPaso>=intervalo){paso();}
+    }
+    const a=corriendo?Math.min(1,(performance.now()-inicioPaso)/Math.max(200,intervalo*0.8)):1;
+    dibujar(a);texto();
+    if(corriendo)requestAnimationFrame(cuadro);
+  }
+  function iniciar(){if(corriendo||E.t>=FIN)return;corriendo=true;ultimo=0;inicioPaso=performance.now()-intervalo;requestAnimationFrame(cuadro);}
+  function reiniciar(){corriendo=false;nuevo();inicioPaso=0;dibujar(1);texto();}
+  $('#g6l1-paso').addEventListener('click',()=>{corriendo=false;paso();dibujar(1);texto();});
+  $('#g6l1-play').addEventListener('click',()=>{if(corriendo){corriendo=false;dibujar(1);texto();}else iniciar();});
+  $('#g6l1-rein').addEventListener('click',reiniciar);
+  ['#g6l1-b','#g6l1-np','#g6l1-nc','#g6l1-rc'].forEach(s=>$(s).addEventListener('change',reiniciar));
+  $('#g6l1-vel').addEventListener('change',e=>{intervalo=+e.target.value;});
+  reiniciar();
+})();
+</script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="06-lab-2"]');
+  const $=s=>raiz.querySelector(s);
+  // Estados: c = corre, d = duerme, f = terminó, n = todavía no existe.
+  // Cada paso: [líneas activas por goroutine, estados, motivo del sueño, líneas de consola visibles, nota]
+  // Las salidas de consola son las que imprimió el programa real (Go 1.27.5); los números de goroutine y las rutas varían.
+  const FATAL='fatal error: all goroutines are asleep - deadlock!';
+  const CASOS={
+  1:{
+    sin:{gs:[{n:'main',cod:['canal := make(chan string)','fmt.Println("envío pedidos...")','canal <- "pedidos"','fmt.Println("listo")']}],
+      cons:['envío pedidos...',FATAL,'','goroutine 1 [chan send]:','main.main()','exit status 2'],
+      pasos:[
+        [[1],'c',[''],0,'main crea un canal sin búfer: capacidad 0.'],
+        [[2],'c',[''],1,'main imprime «envío pedidos...».'],
+        [[3],'d',['chan send'],1,'main intenta enviar a un canal sin búfer. Enviar espera a un receptor, y no hay ninguna otra goroutine que reciba: main se duerme en chan send.'],
+        [[3],'d',['chan send'],6,'DEADLOCK: todas las goroutines (solo hay una) duermen y ninguna podrá despertar a otra. Go detiene el programa con el código de salida 2 y lista cada goroutine con su estado.']]},
+    con:{gs:[{n:'main',cod:['canal := make(chan string, 1)','fmt.Println("envío pedidos...")','canal <- "pedidos"','fmt.Println("listo")']}],
+      cons:['envío pedidos...','listo'],
+      pasos:[
+        [[1],'c',[''],0,'Arreglo: main crea el canal con un búfer de 1.'],
+        [[2],'c',[''],1,'main imprime «envío pedidos...».'],
+        [[3],'c',[''],1,'El canal tiene un lugar libre: enviar no espera a nadie y main sigue.'],
+        [[4],'c',[''],2,'main imprime «listo».'],
+        [[4],'f',[''],2,'main termina bien, con el código de salida 0.']]}},
+  2:{
+    sin:{gs:[{n:'main',cod:['canal := make(chan string)','go emisor()','for n := range canal {','    fmt.Println("recibí", n)','}','fmt.Println("listo")']},
+             {n:'emisor (goroutine)',cod:['canal <- "pedidos"','canal <- "pagos"','// termina sin hacer close(canal)']}],
+      cons:['recibí pedidos','recibí pagos',FATAL,'','goroutine 1 [chan receive]:','main.main()','exit status 2'],
+      pasos:[
+        [[1,0],'cn',['',''],0,'main crea el canal.'],
+        [[2,0],'cn',['',''],0,'main lanza al emisor con go.'],
+        [[3,1],'dc',['chan receive',''],0,'main entra al for-range y espera un valor: se duerme en chan receive. El emisor corre y va a enviar pedidos.'],
+        [[4,2],'cc',['',''],1,'El emisor envía «pedidos»; main lo recibe y lo imprime.'],
+        [[3,2],'dc',['chan receive',''],1,'main vuelve al range y espera otro valor. El emisor envía «pagos».'],
+        [[4,3],'cf',['',''],2,'main recibe e imprime «pagos». El emisor llega a su última línea: termina, pero nunca cerró el canal.'],
+        [[3,0],'df',['chan receive',''],2,'main vuelve al range y espera otro valor. El emisor ya terminó y nadie cerró el canal: nunca llegará nada.'],
+        [[3,0],'df',['chan receive',''],7,'DEADLOCK: la única goroutine viva, main, duerme esperando un valor que nadie enviará.']]},
+    con:{gs:[{n:'main',cod:['canal := make(chan string)','go emisor()','for n := range canal {','    fmt.Println("recibí", n)','}','fmt.Println("listo")']},
+             {n:'emisor (goroutine)',cod:['canal <- "pedidos"','canal <- "pagos"','close(canal)   // ← el arreglo']}],
+      cons:['recibí pedidos','recibí pagos','listo'],
+      pasos:[
+        [[1,0],'cn',['',''],0,'main crea el canal.'],
+        [[2,0],'cn',['',''],0,'main lanza al emisor con go.'],
+        [[3,1],'dc',['chan receive',''],0,'main espera un valor en el range. El emisor corre.'],
+        [[4,2],'cc',['',''],1,'El emisor envía «pedidos»; main lo imprime.'],
+        [[3,2],'dc',['chan receive',''],1,'main espera otro valor. El emisor envía «pagos».'],
+        [[4,3],'cc',['',''],2,'main imprime «pagos». El emisor cierra el canal con close.'],
+        [[5,3],'cf',['',''],2,'El range ve el canal cerrado y vacío: el for termina solo.'],
+        [[6,3],'cf',['',''],3,'main imprime «listo» y el programa termina con el código 0.']]}},
+  3:{
+    sin:{gs:[{n:'main',cod:['var wg sync.WaitGroup','wg.Add(2)   // se esperan dos tareas','go tarea1()','// (falta lanzar la segunda tarea)','wg.Wait()','fmt.Println("listo")']},
+             {n:'tarea 1 (goroutine)',cod:['fmt.Println("una tarea terminó")','wg.Done()']}],
+      cons:['una tarea terminó',FATAL,'','goroutine 1 [sync.WaitGroup.Wait]:','sync.runtime_SemacquireWaitGroup(...)','sync.(*WaitGroup).Wait(...)','main.main()','exit status 2'],
+      pasos:[
+        [[1,0],'cn',['',''],0,'main declara el WaitGroup.'],
+        [[2,0],'cn',['',''],0,'wg.Add(2): el contador vale 2. main promete esperar dos tareas.'],
+        [[3,0],'cn',['',''],0,'main lanza la tarea 1.'],
+        [[5,1],'dc',['sync.WaitGroup.Wait',''],0,'main llama a Wait y se duerme hasta que el contador llegue a 0. La tarea 1 corre.'],
+        [[5,1],'dc',['sync.WaitGroup.Wait',''],1,'La tarea 1 imprime «una tarea terminó».'],
+        [[5,2],'df',['sync.WaitGroup.Wait',''],1,'La tarea 1 llama a Done: el contador baja a 1 y la tarea termina. Falta un Done que nadie llamará.'],
+        [[5,2],'df',['sync.WaitGroup.Wait',''],8,'DEADLOCK: main espera un contador que vale 1 y ya no queda ninguna goroutine que lo baje.']]},
+    con:{gs:[{n:'main',cod:['var wg sync.WaitGroup','wg.Add(2)   // se esperan dos tareas','go tarea1()','go tarea2()   // ← el arreglo','wg.Wait()','fmt.Println("listo")']},
+             {n:'tarea 1 (goroutine)',cod:['fmt.Println("una tarea terminó")','wg.Done()']},
+             {n:'tarea 2 (goroutine)',cod:['fmt.Println("la otra tarea terminó")','wg.Done()']}],
+      cons:['una tarea terminó','la otra tarea terminó','listo'],
+      pasos:[
+        [[1,0,0],'cnn',['','',''],0,'main declara el WaitGroup.'],
+        [[2,0,0],'cnn',['','',''],0,'wg.Add(2): el contador vale 2.'],
+        [[3,0,0],'cnn',['','',''],0,'main lanza la tarea 1.'],
+        [[4,1,0],'ccn',['','',''],0,'main lanza la tarea 2.'],
+        [[5,1,1],'dcc',['sync.WaitGroup.Wait','',''],1,'main espera en Wait. Las dos tareas corren e imprimen (el orden de sus líneas puede variar).'],
+        [[5,2,2],'dcc',['sync.WaitGroup.Wait','',''],2,'Las dos imprimieron y llaman a Done: el contador baja a 0.'],
+        [[6,0,0],'cff',['','',''],3,'El contador llegó a 0: Wait despierta a main, que imprime «listo». El programa termina con el código 0.']]}},
+  4:{
+    sin:{gs:[{n:'main',cod:['ida, vuelta := make(chan string), make(chan string)','go func() { n := <-ida; vuelta <- n }()','// (nadie envía primero por ida)','fmt.Println("recibí", <-vuelta)','fmt.Println("listo")']},
+             {n:'goroutine',cod:['n := <-ida','vuelta <- n']}],
+      cons:[FATAL,'','goroutine 1 [chan receive]:','main.main()','','goroutine 19 [chan receive]:','main.main.func4()','created by main.main in goroutine 1','exit status 2'],
+      pasos:[
+        [[1,0],'cn',['',''],0,'main crea los dos canales.'],
+        [[2,0],'cn',['',''],0,'main lanza la goroutine.'],
+        [[4,1],'dc',['chan receive',''],0,'main espera un valor de «vuelta». La goroutine corre.'],
+        [[4,1],'dd',['chan receive','chan receive'],0,'La goroutine espera un valor de «ida». Cada una espera a la otra: ninguna enviará primero.'],
+        [[4,1],'dd',['chan receive','chan receive'],9,'DEADLOCK: las dos goroutines duermen en chan receive. Es una espera circular, y Go lista las dos.']]},
+    con:{gs:[{n:'main',cod:['ida, vuelta := make(chan string), make(chan string)','go func() { n := <-ida; vuelta <- n }()','ida <- "pedidos"   // ← el arreglo: main envía primero','fmt.Println("recibí", <-vuelta)','fmt.Println("listo")']},
+             {n:'goroutine',cod:['n := <-ida','vuelta <- n']}],
+      cons:['recibí pedidos','listo'],
+      pasos:[
+        [[1,0],'cn',['',''],0,'main crea los dos canales.'],
+        [[2,0],'cn',['',''],0,'main lanza la goroutine.'],
+        [[3,1],'dd',['chan send','chan receive'],0,'main envía «pedidos» por «ida»; la goroutine espera recibir: la cita se cumple.'],
+        [[4,2],'dc',['chan receive',''],0,'La goroutine recibió «pedidos» y lo envía por «vuelta». main espera ese valor.'],
+        [[5,2],'cf',['',''],1,'main recibe e imprime «recibí pedidos».'],
+        [[5,2],'cf',['',''],2,'main imprime «listo» y el programa termina con el código 0.']]}}
+  };
+  const ETQ={c:'corriendo',d:'durmiendo',f:'terminó',n:'sin lanzar'};
+  const CLS={c:'g6l2-corre',d:'g6l2-duerme',f:'g6l2-fin',n:''};
+  let caso=1,k=0,corriendo=false,ultimo=0,acum=0,intervalo=1300;
+  const datos=()=>CASOS[caso][$('#g6l2-fix').checked?'con':'sin'];
+  const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  function pintar(){
+    const D=datos(),P=D.pasos[k],ult=k===D.pasos.length-1,fatalFinal=ult&&D.cons.indexOf(FATAL)>=0;
+    let h='';
+    D.gs.forEach((g,i)=>{
+      const e=P[1][i];
+      h+='<div class="g6l2-g '+CLS[e]+'"><div class="g6l2-cab"><span>'+esc(g.n)+'</span><span class="g6l2-ins">'+ETQ[e]+(e==='d'&&P[2][i]?': '+esc(P[2][i]):'')+'</span></div><pre class="g6l2-cod">'+
+        g.cod.map((l,j)=>'<span class="g6l2-ln'+(P[0][i]===j+1?' g6l2-act':'')+'">'+esc(l)+'</span>').join('')+'</pre></div>';
+    });
+    $('#g6l2-gs').innerHTML=h;
+    const c=$('#g6l2-cons');c.textContent='';
+    const n=P[3];
+    if(!n)c.textContent='(todavía no imprimió nada)';
+    D.cons.slice(0,n).forEach((t,i)=>{
+      const s=document.createElement('span');
+      if(t===FATAL||t.indexOf('goroutine ')===0&&t.slice(-1)===':')s.className='g6l2-fatal';
+      s.textContent=(i?'\n':'')+t;c.appendChild(s);
+    });
+    $('#g6l2-barra').textContent='Paso '+k+' de '+(D.pasos.length-1)+(ult&&!fatalFinal?' · el programa terminó bien':'');
+    $('#g6l2-out').textContent=P[4]+(ult&&fatalFinal?' Compara el estado de cada goroutine: es la pista para encontrar el nudo.':'');
+    $('#g6l2-paso').disabled=ult;
+    const pl=$('#g6l2-play');pl.textContent=corriendo?'Pausa':(ult?'Terminó':'Iniciar');pl.setAttribute('aria-pressed',corriendo?'true':'false');pl.disabled=ult&&!corriendo;
+  }
+  function avanzar(){const D=datos();if(k<D.pasos.length-1)k++;if(k>=D.pasos.length-1)corriendo=false;pintar();}
+  function bucle(t){
+    if(!corriendo)return;
+    if(!ultimo)ultimo=t;
+    acum+=t-ultimo;ultimo=t;
+    if(acum>=intervalo){acum=0;avanzar();}
+    if(corriendo)requestAnimationFrame(bucle);
+  }
+  function reiniciar(){corriendo=false;k=0;caso=+$('#g6l2-caso').value;pintar();}
+  $('#g6l2-paso').addEventListener('click',()=>{corriendo=false;avanzar();});
+  $('#g6l2-play').addEventListener('click',()=>{if(corriendo){corriendo=false;pintar();}else{if(k>=datos().pasos.length-1)return;corriendo=true;ultimo=0;acum=intervalo;pintar();requestAnimationFrame(bucle);}});
+  $('#g6l2-rein').addEventListener('click',reiniciar);
+  $('#g6l2-caso').addEventListener('change',reiniciar);
+  $('#g6l2-fix').addEventListener('change',reiniciar);
+  $('#g6l2-vel').addEventListener('change',e=>{intervalo=+e.target.value;});
+  reiniciar();
+})();
+</script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="06-lab-3"]');
+  const $=s=>raiz.querySelector(s);
+  const SERV=[['pedidos',120,200],['pagos',250,200],['inventario',80,200],['envios',200,503],['notificaciones',900,200]];
+  let trabajos=[],sched=[],total=0,uno=0,NW=3,cursor=0,corriendo=false,ultimo=0,duracion=5000;
+  const num=(x,d)=>{d=d||0;const s=Math.abs(x).toFixed(d);const p=s.split('.');p[0]=p[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (x<0?'-':'')+p.join(',');};
+  function armar(){
+    NW=+$('#g6l3-n').value;const c=+$('#g6l3-carga').value;
+    $('#g6l3-n-o').textContent=NW;
+    trabajos=[];
+    for(let i=0;i<c;i++)SERV.forEach(s=>trabajos.push({n:s[0],ms:s[1],est:s[2],r:i}));
+    uno=trabajos.reduce((a,t)=>a+t.ms,0);
+    const libre=new Array(NW).fill(0);sched=[];
+    trabajos.forEach((t,i)=>{
+      let w=0;for(let k=1;k<NW;k++)if(libre[k]<libre[w])w=k;
+      sched.push({w:w,ini:libre[w],fin:libre[w]+t.ms,t:t,i:i});libre[w]+=t.ms;
+    });
+    total=Math.max.apply(null,libre);
+  }
+  function pintar(){
+    const x0=70,ancho=540,esc=ancho/total;
+    let h='';
+    const pend=sched.filter(s=>s.ini>cursor);
+    h+='<text x="8" y="16" class="g6l3-t">Canal de trabajos (cola): '+pend.length+' esperando</text>';
+    const cw=Math.min(24,(ancho+x0-8)/Math.max(trabajos.length,1)),chipW=cw-3;
+    pend.forEach((s,i)=>{
+      const est=s.t.est===503;
+      h+='<rect x="'+(8+i*cw)+'" y="24" width="'+chipW+'" height="20" rx="4" style="fill:'+(est?'var(--warm-soft)':'var(--accent-soft)')+';stroke:'+(est?'var(--warm)':'var(--accent)')+'"/>';
+    });
+    if(!pend.length)h+='<text x="8" y="38">(vacía: todos los trabajos ya tienen trabajador)</text>';
+    const y0=62,alto=Math.min(26,230/NW),sep=alto+6;
+    for(let w=0;w<NW;w++){
+      const y=y0+w*sep;
+      h+='<text x="8" y="'+(y+alto*0.7)+'" class="g6l3-t">trab. '+(w+1)+'</text>';
+      h+='<rect x="'+x0+'" y="'+y+'" width="'+ancho+'" height="'+alto+'" rx="4" style="fill:var(--paper);stroke:var(--line)"/>';
+    }
+    sched.forEach(s=>{
+      if(s.ini>cursor)return;
+      const y=y0+s.w*sep,fin=Math.min(s.fin,cursor);
+      const est=s.t.est===503,col=est?'var(--warm)':'var(--accent)',soft=est?'var(--warm-soft)':'var(--accent-soft)';
+      h+='<rect x="'+(x0+s.ini*esc)+'" y="'+y+'" width="'+Math.max(1,(fin-s.ini)*esc)+'" height="'+alto+'" rx="4" style="fill:'+soft+';stroke:'+col+'"/>';
+      if((fin-s.ini)*esc>58&&alto>=15)h+='<text x="'+(x0+(s.ini+(fin-s.ini)/2)*esc)+'" y="'+(y+alto*0.68)+'" text-anchor="middle" class="g6l3-m">'+s.t.n+'</text>';
+    });
+    const yf=y0+NW*sep;
+    const xc=x0+Math.min(cursor,total)*esc;
+    h+='<line x1="'+xc+'" y1="54" x2="'+xc+'" y2="'+(yf+2)+'" style="stroke:var(--ink);stroke-width:1.5;stroke-dasharray:4 3"/>';
+    h+='<path d="M'+x0+' '+(yf+10)+'H'+(x0+ancho)+'" style="stroke:var(--muted);fill:none"/>';
+    h+='<text x="'+x0+'" y="'+(yf+26)+'">0 ms</text><text x="'+(x0+ancho)+'" y="'+(yf+26)+'" text-anchor="end">'+num(total)+' ms</text>';
+    h+='<text x="'+(x0+ancho/2)+'" y="'+(yf+26)+'" text-anchor="middle">ahora: '+num(Math.min(cursor,total))+' ms</text>';
+    $('#g6l3-svg').setAttribute('viewBox','0 0 640 '+(yf+36));
+    $('#g6l3-svg').innerHTML=h;
+    const fin=cursor>=total;
+    const ocup=sched.reduce((a,s)=>a+s.t.ms,0)/(NW*total);
+    $('#g6l3-d-c').textContent=pend.length;
+    if(fin){
+      $('#g6l3-d-t').textContent=num(total)+' ms';
+      $('#g6l3-d-s').textContent='×'+num(uno/total,2);
+      $('#g6l3-d-u').textContent=Math.round(100*ocup)+'%';
+      const nt=trabajos.length;
+      let s='Con '+NW+(NW===1?' trabajador':' trabajadores')+' las '+nt+' revisiones tardaron '+num(total)+' ms (≈ '+num(total/1000,2)+' s); con uno habrían tardado '+num(uno)+' ms. ';
+      const mas=Math.max.apply(null,trabajos.map(t=>t.ms));
+      if(NW>=nt)s+='Hay tantos trabajadores como trabajos: el total es el del trabajo más lento'+(NW>nt?' y sobran '+(NW-nt):'')+'.';
+      else if(total===mas)s+='El total ya es el del trabajo más lento ('+num(mas)+' ms): más trabajadores no ayudan.';
+      else s+='Los trabajadores estuvieron ocupados el '+Math.round(100*ocup)+'% del tiempo: el resto se pierde esperando que termine el trabajo más largo.';
+      if(+$('#g6l3-carga').value===1)s+=' En la terminal salen unos milisegundos más (por ejemplo, unos 1,16 s con 2 trabajadores).';
+      $('#g6l3-out').textContent=s;
+    }else{
+      $('#g6l3-d-t').textContent='—';$('#g6l3-d-s').textContent='—';$('#g6l3-d-u').textContent='—';
+      const act=sched.filter(s=>s.ini<=cursor&&s.fin>cursor).length;
+      $('#g6l3-out').textContent=cursor===0&&!corriendo?'Elige cuántos trabajadores y pulsa Iniciar: cada uno toma el siguiente trabajo del canal apenas queda libre. Los cuadritos de arriba son los trabajos que esperan.':'Ahora: '+num(cursor)+' ms. '+act+(act===1?' trabajador ocupado':' trabajadores ocupados')+' y '+pend.length+(pend.length===1?' trabajo':' trabajos')+' esperando en la cola.';
+    }
+    const pl=$('#g6l3-play');pl.textContent=corriendo?'Pausa':(fin?'Terminó':'Iniciar');pl.setAttribute('aria-pressed',corriendo?'true':'false');pl.disabled=fin&&!corriendo;
+    $('#g6l3-fin').disabled=fin;
+  }
+  function bucle(t){
+    if(!corriendo)return;
+    if(!ultimo)ultimo=t;
+    cursor+=(t-ultimo)/duracion*total;ultimo=t;
+    if(cursor>=total){cursor=total;corriendo=false;}
+    pintar();
+    if(corriendo)requestAnimationFrame(bucle);
+  }
+  function reiniciar(){corriendo=false;cursor=0;armar();pintar();}
+  $('#g6l3-play').addEventListener('click',()=>{if(corriendo){corriendo=false;pintar();}else if(cursor<total){corriendo=true;ultimo=0;requestAnimationFrame(bucle);}});
+  $('#g6l3-fin').addEventListener('click',()=>{corriendo=false;cursor=total;pintar();});
+  $('#g6l3-rein').addEventListener('click',reiniciar);
+  $('#g6l3-n').addEventListener('input',reiniciar);
+  $('#g6l3-carga').addEventListener('change',reiniciar);
+  $('#g6l3-vel').addEventListener('change',e=>{duracion=+e.target.value;});
+  reiniciar();
+})();
+</script>
+</body>
+</html>

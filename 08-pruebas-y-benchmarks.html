@@ -1,0 +1,601 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pruebas y benchmarks · Go · Go</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Go, el lenguaje que Google diseñó para servicios de red e infraestructura: simple a propósito, con errores como valores, interfaces implícitas y concurrencia con goroutines y canales, explicada con animaciones.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="pruebas-y-benchmarks">
+<header class="topbar"><a class="brand" href="index.html"><b>Go</b></a><span class="eyebrow">Curso visual e interactivo · Desarrollo de software</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 08 DE 10</span><h1>Pruebas, benchmarks y perfiles</h1><p class="lede">El verificador de Gonzalo ya revisa los cinco servicios a la vez y respeta un plazo, pero todavía no hay nada que le diga si sigue funcionando después de cada cambio, ni cuánto cuesta, ni qué pasa con una línea de servicios.txt que alguien escribió mal. Este capítulo usa lo que Go trae incluido, sin instalar nada: pruebas, pruebas por tabla, un servidor HTTP falso para probar clientes, benchmarks, fuzzing y perfiles para encontrar dónde se va el tiempo de verdad.</p></header>
+<section><h2>Archivos <code>_test.go</code> y <code>go test</code></h2><div class="prose"><p>Gonzalo Zambrano, el ingeniero de plataforma de Tienda Ejemplo, quiere cambiar el verificador sin miedo: agregar un servicio, tocar el manejo del plazo, mover código de lugar. Para eso necesita que algo le diga, en segundos, si todo sigue igual. En muchos lenguajes eso significa elegir una biblioteca de pruebas (en Python, <code>pytest</code>; en JavaScript, <code>jest</code> o el ejecutor de Node; en Java, JUnit) y configurarla. En Go no hay nada que elegir: <b><code>go test</code> viene con el lenguaje</b>.</p></div><div class="analogia"><b>Imagínalo así</b><p>Imagina un taller que arma relojes. Cada reloj pasa por una mesa de control antes de salir: una lista de comprobaciones (¿da la hora?, ¿suena la alarma?) que el relojero ejecuta siempre igual. Si después cambia una pieza, vuelve a pasar todos los relojes por la mesa y sabe al instante qué se rompió. Una <b>prueba</b> (<i>test</i>) es esa lista de comprobaciones escrita como código, y <code>go test</code> es la mesa de control, que viene instalada con el taller.</p></div><div class="prose"><p>Las reglas son pocas y no se configuran:</p><ol class="steps"><li><span>Un archivo cuyo nombre termina en <b><code>_test.go</code></b> es de pruebas. <code>go build</code> lo ignora: no entra en el binario.</span></li><li><span>Una función llamada <b><code>TestAlgo(t *testing.T)</code></b> es una prueba. Lleva el prefijo <code>Test</code>, lo que sigue no puede empezar con minúscula (<code>TestAlgo</code>, <code>Test_algo</code> y <code>Test1</code> valen; <code>Testalgo</code> no) y recibe un <code>*testing.T</code>.</span></li><li><span>Dentro de la prueba se comprueba con <code>if</code> y se avisa con <code>t.Error</code> (marca la prueba como fallida y sigue) o <code>t.Fatal</code> (la marca y se detiene). No hay un <code>assert</code> en el lenguaje: se escribe el <code>if</code> y el mensaje, que debe decir qué se probó, qué llegó y qué se esperaba.</span></li><li><span>Se corre con <b><code>go test</code></b> en la carpeta del paquete, o <code>go test ./...</code> para todo el proyecto.</span></li></ol><p>El proyecto <code>verificador-go</code> ya trae una prueba en <code>servicios/servicios_test.go</code>. El código de este capítulo está en <code>cap08-pruebas-y-benchmarks/</code>: el paquete <code>pruebas</code> con lo que se prueba (<code>ParsearLinea</code>, <code>Clasificar</code>, <code>RevisarTodos</code>, <code>Tabla</code>) y dos archivos de pruebas. Esta es la más simple, junto a lo que prueba:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func TestParsearLineaVaciaYComentario(t *testing.T) {</span>
+<span class="ln">	for _, linea := range []string{"", "   ", "# Servicios de Tienda Ejemplo"} {</span>
+<span class="ln">		if _, err := ParsearLinea(linea); !errors.Is(err, ErrLineaVacia) {</span>
+<span class="ln">			t.Errorf("ParsearLinea(%q): se esperaba ErrLineaVacia y llegó %v", linea, err)</span>
+<span class="ln">		}</span>
+<span class="ln">	}</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>(<code>errors.Is</code> es la comprobación del <a href="https://aaramirez.github.io/go/03-errores-como-valores.html" target="_blank" rel="noopener">capítulo 3</a>.) Con <code>go test</code> en la raíz, el resultado de todo el proyecto cabe en pocas líneas, y con <code>-v</code> (<i>verbose</i>, detallado) lista cada prueba y cada subprueba. Algunas banderas que se usan todos los días: <code>-run 'Patrón'</code> corre solo las pruebas cuyo nombre coincide con una expresión regular; <code>-count=1</code> evita el caché (si nada cambió, Go no vuelve a correr una prueba y lo avisa con <code>(cached)</code>); y <code>-race</code> activa el detector de carreras del <a href="https://aaramirez.github.io/go/07-context-y-sincronizacion.html" target="_blank" rel="noopener">capítulo 7</a>. Antes de correr las pruebas, <code>go test</code> además corre una parte de <code>go vet</code>, que ya detecta cosas como un formato de <code>Printf</code> mal escrito.</p><p>Hay dos parientes cercanos de las pruebas. Una función <code>ExampleAlgo()</code> con un comentario <code>// Output:</code> es un <b>ejemplo</b> (<i>example</i>): <code>go test</code> lo ejecuta y compara lo que imprime con el comentario, y además aparece en la documentación de <code>go doc</code> y de pkg.go.dev. Y las pruebas del mismo paquete pueden estar en el paquete <code>algo_test</code> (de «caja negra»), que solo ve lo que el paquete exporta.</p></div><figure class="fig fig-esquema" id="08-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 430" style="min-width:740px" role="img" aria-label="Las cuatro herramientas de go test como una pirámide, de abajo hacia arriba. Base: la prueba, un archivo _test.go con funciones TestXxx, que responde si el código hace lo correcto; se corre con go test. Segundo nivel: el benchmark, BenchmarkXxx con b.Loop, que responde cuánto tarda y cuánta memoria usa; se corre con go test -bench. Tercer nivel: el fuzzing, FuzzXxx, que busca entradas que rompen el código; se corre con go test -fuzz. Cima: el perfil de pprof, que responde dónde se va el tiempo y la memoria; se genera con -cpuprofile y se lee con go tool pprof. Cuanto más arriba, menos veces se usa y más se necesita medir antes de decidir.">
+<defs>
+<marker id="f08d1-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<rect x="300.0" y="20" width="300" height="86" rx="10" class="c-red" />
+<text x="450" y="50" class="t t-b k-red" text-anchor="middle">Perfil: pprof</text>
+<text x="450" y="72" class="t t-s k-red" text-anchor="middle">¿dónde se va el tiempo y la memoria?</text>
+<text x="450" y="92" class="t t-xs t-mono k-red" text-anchor="middle">go test -bench . -cpuprofile cpu.prof</text>
+<rect x="240.0" y="118" width="420" height="86" rx="10" class="c-enl" />
+<text x="450" y="148" class="t t-b k-enl" text-anchor="middle">Fuzzing</text>
+<text x="450" y="170" class="t t-s k-enl" text-anchor="middle">¿qué entrada rompe mi código?</text>
+<text x="450" y="190" class="t t-xs t-mono k-enl" text-anchor="middle">go test -fuzz FuzzParsearLinea</text>
+<rect x="180.0" y="216" width="540" height="86" rx="10" class="c-tra" />
+<text x="450" y="246" class="t t-b k-tra" text-anchor="middle">Benchmark</text>
+<text x="450" y="268" class="t t-s k-tra" text-anchor="middle">¿cuánto tarda y cuánta memoria usa?</text>
+<text x="450" y="288" class="t t-xs t-mono k-tra" text-anchor="middle">go test -bench . -benchmem</text>
+<rect x="120.0" y="314" width="660" height="86" rx="10" class="c-fis" />
+<text x="450" y="344" class="t t-b k-fis" text-anchor="middle">Prueba</text>
+<text x="450" y="366" class="t t-s k-fis" text-anchor="middle">¿hace lo que debe?</text>
+<text x="450" y="386" class="t t-xs t-mono k-fis" text-anchor="middle">go test ./...</text>
+<text x="40" y="410" class="t t-xs t-m" text-anchor="start">↑ se usa menos veces, pero necesita medir antes de decidir</text>
+<text x="860" y="410" class="t t-xs t-m" text-anchor="end">se usa en cada cambio ↓</text>
+</svg></div><figcaption><b>Las cuatro herramientas de <code>go test</code>, de abajo hacia arriba.</b> Base, la prueba: un <code>_test.go</code> con funciones <code>TestXxx</code> que responde «¿hace lo que debe?» y se corre con <code>go test</code>. Segundo nivel, el benchmark: <code>BenchmarkXxx</code> con <code>b.Loop</code>, que responde «¿cuánto tarda y cuánta memoria usa?» (<code>go test -bench</code>). Tercer nivel, el fuzzing: <code>FuzzXxx</code>, que busca entradas que rompen el código (<code>go test -fuzz</code>). Cima, el perfil de pprof: «¿dónde se va el tiempo y la memoria?» (<code>-cpuprofile</code> y <code>go tool pprof</code>). Cuanto más arriba, menos veces se usa y más se necesita medir antes de decidir. Benchmark, fuzzing y pprof son un adelanto: cada uno se explica en su sección, más abajo.</figcaption></figure><div class="prose"><p>Una pirámide, por cierto, que no es la de la ingeniería de software: la <b>pirámide de pruebas</b> (muchas unitarias, menos de integración, pocas de extremo a extremo) y <b>TDD</b> (<i>Test-Driven Development</i>, el desarrollo guiado por pruebas), están en <a href="https://aaramirez.github.io/desarrollo-de-aplicaciones/08-pruebas.html" target="_blank" rel="noopener">Ingeniería de software, capítulo 8</a>. Esta es la de las herramientas que trae Go.</p></div></section>
+<section><h2>Pruebas por tabla y subpruebas</h2><div class="prose"><p>La forma de probar más común en Go no es escribir una función por caso, sino una <b>prueba por tabla</b> (<i>table-driven test</i>): una lista de casos y un solo bucle que los recorre. Es la forma natural en un lenguaje con structs y literales de slice. Esto es <code>TestParsearLinea</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func TestParsearLinea(t *testing.T) {</span>
+<span class="ln">	casos := []struct {</span>
+<span class="ln">		nombre  string</span>
+<span class="ln">		linea   string</span>
+<span class="ln">		want    servicios.Servicio</span>
+<span class="ln">		wantErr bool</span>
+<span class="ln">	}{</span>
+<span class="ln">		{"servicio normal", "pedidos http://127.0.0.1:8000/salud/lista", servicios.Servicio{Nombre: "pedidos", URL: "http://127.0.0.1:8000/salud/lista"}, false},</span>
+<span class="ln">		{"sin URL", "pedidos", servicios.Servicio{}, true},</span>
+<span class="ln">		{"esquema que no es http", "pedidos ftp://127.0.0.1/x", servicios.Servicio{}, true},</span>
+<span class="ln">		// … y otros tres casos</span>
+<span class="ln">	}</span>
+<span class="ln">	for _, c := range casos {</span>
+<span class="ln">		t.Run(c.nombre, func(t *testing.T) {</span>
+<span class="ln">			got, err := ParsearLinea(c.linea)</span>
+<span class="ln">			if (err != nil) != c.wantErr {</span>
+<span class="ln">				t.Fatalf("ParsearLinea(%q): error = %v, se esperaba error: %v", c.linea, err, c.wantErr)</span>
+<span class="ln">			}</span>
+<span class="ln">			if got != c.want {</span>
+<span class="ln">				t.Errorf("ParsearLinea(%q) = %+v, se esperaba %+v", c.linea, got, c.want)</span>
+<span class="ln">			}</span>
+<span class="ln">		})</span>
+<span class="ln">	}</span>
+<span class="ln">}</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 24 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Hay tres piezas. La <b>tabla</b> es un slice de structs anónimos: el struct se declara en el mismo lugar donde se usa. El <b>bucle</b> es uno solo para todos los casos. Y <b><code>t.Run(nombre, func)</code></b> convierte cada caso en una <b>subprueba</b> (<i>subtest</i>): una prueba con nombre propio que pasa o falla por separado. Sin <code>t.Run</code>, el primer <code>t.Fatal</code> detendría la prueba entera y los casos siguientes ni se verían. Con <code>t.Run</code>, la salida de <code>go test -v</code> dice exactamente cuáles pasan (los espacios del nombre se vuelven guiones bajos), y <code>go test -run 'TestParsearLinea/sin_URL'</code> corre solo uno.</p><p>Agregar un caso es agregar una fila: una línea de código, no una función. Por eso las pruebas por tabla crecen bien, y por eso cuando alguien reporta «esa línea de <code>servicios.txt</code> rompe el verificador», el primer paso es agregar su fila a la tabla y ver que falla.</p></div><figure class="fig fig-flujo" id="08-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 424" style="min-width:780px" role="img" aria-label="Una prueba por tabla. A la izquierda, una lista de casos, cada uno con un nombre, una línea de entrada y si se espera un error. En el centro, un solo bucle for que recorre los casos y llama a t.Run con el nombre de cada uno, lo que crea una subprueba. A la derecha, la salida de go test -v cuando una versión de ParsearLinea no revisa el esquema ni el host: pasan los casos de servicio normal, espacios de más, sin URL y tres campos, y fallan los de esquema que no es http y URL sin host, con un mensaje que dice la entrada y lo que se esperaba. Agregar un caso es agregar una fila; no hace falta escribir otra función.">
+<defs>
+<marker id="f08d2-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<text x="20" y="26" class="t t-xs t-mono" text-anchor="start">casos := []struct{ nombre, linea string; want Servicio; wantErr bool }{</text>
+<rect x="20" y="44" width="280" height="36" rx="6" class="caja" />
+<text x="30" y="59" class="t t-xs t-b" text-anchor="start">servicio normal</text>
+<text x="30" y="72" class="t t-xs t-mono t-m" text-anchor="start">pedidos http://… → wantErr false</text>
+<rect x="20" y="88" width="280" height="36" rx="6" class="caja" />
+<text x="30" y="103" class="t t-xs t-b" text-anchor="start">espacios de más</text>
+<text x="30" y="116" class="t t-xs t-mono t-m" text-anchor="start">«  pagos  https://…  » → wantErr false</text>
+<rect x="20" y="132" width="280" height="36" rx="6" class="caja" />
+<text x="30" y="147" class="t t-xs t-b" text-anchor="start">sin URL</text>
+<text x="30" y="160" class="t t-xs t-mono t-m" text-anchor="start">pedidos → wantErr true</text>
+<rect x="20" y="176" width="280" height="36" rx="6" class="caja" />
+<text x="30" y="191" class="t t-xs t-b" text-anchor="start">tres campos</text>
+<text x="30" y="204" class="t t-xs t-mono t-m" text-anchor="start">pedidos http://a.b extra → true</text>
+<rect x="20" y="220" width="280" height="36" rx="6" class="caja" />
+<text x="30" y="235" class="t t-xs t-b" text-anchor="start">esquema que no es http</text>
+<text x="30" y="248" class="t t-xs t-mono t-m" text-anchor="start">pedidos ftp://127.0.0.1/x → true</text>
+<rect x="20" y="264" width="280" height="36" rx="6" class="caja" />
+<text x="30" y="279" class="t t-xs t-b" text-anchor="start">URL sin host</text>
+<text x="30" y="292" class="t t-xs t-mono t-m" text-anchor="start">pedidos http:// → true</text>
+<text x="20" y="316" class="t t-xs t-mono" text-anchor="start">}</text>
+<rect x="330" y="132" width="170" height="100" rx="8" class="c-tra" />
+<text x="415.0" y="179.0" class="t t-xs t-mono k-tra" text-anchor="middle">for _, c := range casos</text>
+<text x="415.0" y="194.0" class="t t-xs t-m" text-anchor="middle">t.Run(c.nombre, …)</text>
+<path d="M300 150L330 170" class="ln" marker-end="url(#f08d2-a)"/>
+<path d="M300 230L330 195" class="ln" marker-end="url(#f08d2-a)"/>
+<rect x="540" y="44" width="340" height="256" rx="8" class="caja" />
+<text x="550" y="66" class="t t-xs t-mono t-b" text-anchor="start">go test -v   (con una versión que no revisa la URL)</text>
+<text x="550" y="92" class="t t-xs t-mono " text-anchor="start">--- PASS: TestParsearLinea/servicio_normal</text>
+<text x="550" y="112" class="t t-xs t-mono " text-anchor="start">--- PASS: TestParsearLinea/espacios_de_más</text>
+<text x="550" y="132" class="t t-xs t-mono " text-anchor="start">--- PASS: TestParsearLinea/sin_URL</text>
+<text x="550" y="152" class="t t-xs t-mono " text-anchor="start">--- PASS: TestParsearLinea/tres_campos</text>
+<text x="550" y="172" class="t t-xs t-mono k-warm" text-anchor="start">--- FAIL: TestParsearLinea/esquema_que_no_es_http</text>
+<text x="550" y="192" class="t t-xs t-mono k-warm" text-anchor="start">--- FAIL: TestParsearLinea/URL_sin_host</text>
+<text x="550" y="228" class="t t-xs t-mono k-warm" text-anchor="start">pruebas_test.go:36: ParsearLinea("pedidos ftp://…")</text>
+<text x="550" y="244" class="t t-xs t-mono k-warm" text-anchor="start">    error = &lt;nil&gt;, se esperaba error: true</text>
+<path d="M500 180L540 180" class="ln" marker-end="url(#f08d2-a)"/>
+<rect x="20" y="340" width="860" height="56" rx="8" class="caja" />
+<text x="450" y="360" class="t t-xs t-m" text-anchor="middle">Cada subprueba tiene su nombre: go test -run 'TestParsearLinea/sin_URL' corre solo esa.</text>
+<text x="450" y="378" class="t t-xs t-m" text-anchor="middle">Un caso que falla no detiene a los demás: la salida dice cuáles pasan y cuáles no, de una sola corrida.</text>
+</svg></div><figcaption><b>Una prueba por tabla.</b> A la izquierda, la lista de casos, cada uno con su nombre, su línea de entrada y si se espera un error. En el centro, un solo bucle <code>for</code> que llama a <code>t.Run</code> con el nombre de cada caso. A la derecha, la salida de <code>go test -v</code> con una versión de <code>ParsearLinea</code> que no revisa el esquema ni el host: pasan los casos «servicio normal», «espacios de más», «sin URL» y «tres campos», y fallan «esquema que no es http» y «URL sin host», con un mensaje que dice la entrada y lo que se esperaba.</figcaption></figure><div class="prose"><p>Cuando una prueba falla, el mensaje es lo único que tienes. Esta es la salida real de <code>go test</code> con la tabla de arriba contra una versión de <code>ParsearLinea</code> que solo comprueba que <code>url.Parse</code> no falle (y acepta <code>ftp://…</code> y <code>http://</code> sin host):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">--- FAIL: TestParsearLinea (0.00s)</span>
+<span class="ln">    --- FAIL: TestParsearLinea/esquema_que_no_es_http (0.00s)</span>
+<span class="ln">        pruebas_test.go:36: ParsearLinea("pedidos ftp://127.0.0.1/x"): error = &lt;nil&gt;, se esperaba error: true</span>
+<span class="ln">    --- FAIL: TestParsearLinea/URL_sin_host (0.00s)</span>
+<span class="ln">        pruebas_test.go:36: ParsearLinea("pedidos http://"): error = &lt;nil&gt;, se esperaba error: true</span>
+<span class="ln">FAIL</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Dice <b>qué función</b>, <b>con qué entrada</b>, <b>qué llegó</b> y <b>qué se esperaba</b>: el patrón <code>f(entrada) = obtenido, se esperaba esperado</code> es la convención. Una prueba con un mensaje que solo dice «falló» obliga a quien la lee a depurar. Otras dos herramientas de <code>testing</code> que se usan en casi cualquier archivo: <b><code>t.Helper()</code></b>, para marcar una función auxiliar y que el error apunte a la línea del llamador, y <b><code>t.Cleanup(f)</code></b>, para registrar una limpieza (cerrar un servidor, borrar un archivo) que corre al terminar, pase lo que pase. Para archivos temporales, <code>t.TempDir()</code> da una carpeta que Go borra solo.</p></div><div class="lab" id="08-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Pruebas por tabla: agrega casos y mira cuáles pasan y cuáles fallan</h3></div><p class="hint">Elige una versión de <code>ParsearLinea</code> (la completa o una con un defecto) y marca qué casos entran en la tabla. La salida de abajo es la de <code>go test -v</code> con esos casos, calculada a partir de resultados reales de cada versión en Go 1.27.5. Prueba tres cosas: empieza con la versión «ingenua» y los seis casos iniciales (dos fallan); quita los casos que fallan y mira cómo la tabla ya no ve el defecto, y agrega «localhost sin esquema» para que lo vuelva a ver. Después elige «sin comentarios»: solo la fila «nombre que empieza con #» la delata. Por último, cambia lo que se espera en un caso de la versión completa y mira qué pasa cuando el que está mal es la prueba.</p><style>
+[id="08-lab-1"] .g8l1-rot{font:700 .7rem var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:4px}
+[id="08-lab-1"] .g8l1-cols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px;align-items:start}
+@media (max-width:760px){[id="08-lab-1"] .g8l1-cols{grid-template-columns:minmax(0,1fr)}}
+[id="08-lab-1"] .g8l1-tabla{display:grid;gap:5px}
+[id="08-lab-1"] .g8l1-fila{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 8px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:var(--card)}
+[id="08-lab-1"] .g8l1-fila.g8l1-fuera{opacity:.55}
+[id="08-lab-1"] .g8l1-fila b{font:700 .78rem var(--f-display);display:block}
+[id="08-lab-1"] .g8l1-fila code{font:500 .72rem var(--f-mono);color:var(--muted);overflow-wrap:anywhere;white-space:pre-wrap}
+[id="08-lab-1"] .g8l1-fila select{font-size:.74rem;padding:3px 4px;max-width:8.5em}
+[id="08-lab-1"] .g8l1-fila input[type=checkbox]{width:1.1rem;height:1.1rem}
+[id="08-lab-1"] .g8l1-sal{font:500 .74rem/1.5 var(--f-mono);font-variant-ligatures:none;background:var(--ink);color:var(--paper);border-radius:8px;padding:8px 10px;margin:0;min-height:12em;white-space:pre-wrap;overflow-wrap:anywhere}
+[id="08-lab-1"] .g8l1-sal .g8l1-ok{color:var(--good-soft)}
+[id="08-lab-1"] .g8l1-sal .g8l1-mal{color:var(--warm-soft);font-weight:700}
+[id="08-lab-1"] .opciones{grid-template-columns:1fr}
+[id="08-lab-1"] .readout.texto{display:block;line-height:1.55}
+</style>
+<div class="opciones">
+  <label>Versión de ParsearLinea que se prueba
+    <select id="g8l1-impl" aria-label="Versión de ParsearLinea">
+      <option value="completa">La completa (revisa comentarios, esquema y host)</option>
+      <option value="ingenua">Ingenua: solo comprueba que url.Parse no falle</option>
+      <option value="sinComentarios">Sin comentarios: no ignora las líneas con #</option>
+    </select></label>
+</div>
+<div class="btns">
+  <button type="button" id="g8l1-todos">Incluir los 12 casos</button>
+  <button type="button" id="g8l1-rein">Reiniciar</button>
+</div>
+<div class="g8l1-cols">
+  <div><span class="g8l1-rot">La tabla de casos: marca los que entran y qué se espera</span><div class="g8l1-tabla" id="g8l1-tabla"></div></div>
+  <div><span class="g8l1-rot">go test -v</span><pre class="g8l1-sal" id="g8l1-sal" aria-label="Salida de go test"></pre></div>
+</div>
+<div class="readout texto" aria-live="polite"><span id="g8l1-out"></span></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Corre las pruebas, mira un fallo y mide la cobertura</h3></div><p>Vas a correr las pruebas del capítulo, a romper una a propósito para ver el mensaje y a medir la <b>cobertura</b> (<i>coverage</i>: el porcentaje de las líneas del código que ejecutan las pruebas; la sección «Cobertura», al final, la explica). Necesitas Go 1.25 o más nuevo (<a href="https://go.dev/dl/" target="_blank" rel="noopener">go.dev/dl</a>; en Windows <code>winget install GoLang.Go</code>, en macOS <code>brew install go</code>) y el proyecto <code>verificador-go</code> (<a href="https://aaramirez.github.io/go/verificador-go.zip" target="_blank" rel="noopener">verificador-go.zip</a>, sin dependencias). Estas pruebas no necesitan el simulador. Desde la carpeta del proyecto:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go test ./cap08-pruebas-y-benchmarks</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go test -v ./cap08-pruebas-y-benchmarks</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go test -v -run TestParsearLinea/sin_URL ./cap08-pruebas-y-benchmarks</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go test -cover ./cap08-pruebas-y-benchmarks</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre el primer comando dos veces seguidas. ¿Qué cambia en la segunda salida?</span></li><li><span>Con <code>-v</code>, cuenta cuántas subpruebas tiene <code>TestParsearLinea</code>.</span></li><li><span>Abre <code>cap08-pruebas-y-benchmarks/pruebas.go</code> y, en <code>ParsearLinea</code>, borra el bloque <code>if (u.Scheme != "http" &amp;&amp; …) { … }</code> junto con su <code>return</code> (y cambia <code>u, err :=</code> por <code>_, err :=</code>). Corre otra vez <code>go test -v ./cap08-pruebas-y-benchmarks</code>.</span></li><li><span>Deshaz el cambio: vuelve a escribir el bloque que borraste (o baja el zip otra vez).</span></li></ol><p><b>Qué observar:</b> la segunda corrida del primer comando dice <code>(cached)</code>: Go sabe que ni el código ni las pruebas cambiaron y no las repite (<code>-count=1</code> lo evita). <code>TestParsearLinea</code> tiene seis subpruebas. Tras borrar la revisión del esquema y el host, fallan exactamente dos: <code>esquema_que_no_es_http</code> y <code>URL_sin_host</code>, cada una con el mensaje <code>error = &lt;nil&gt;, se esperaba error: true</code>; las otras cuatro siguen pasando. La cobertura del paquete ronda el 98 %.</p></div></section>
+<section><h2>Dobles de prueba con interfaces</h2><div class="prose"><p><code>RevisarTodos</code> revisa los servicios a la vez y devuelve los resultados en el mismo orden de la lista. Para probarlo, ¿hay que levantar los cinco servicios y esperar 900 ms? No: se le pasa un <b>doble de prueba</b> (<i>test double</i>), un objeto que ocupa el lugar del real. La función no pide un cliente HTTP (<i>HyperText Transfer Protocol</i>, el protocolo de la web), pide algo que sepa revisar:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">type Revisor interface {</span>
+<span class="ln">	Revisar(ctx context.Context, s servicios.Servicio) servicios.Resultado</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">func RevisarTodos(ctx context.Context, rev Revisor, lista []servicios.Servicio) []servicios.Resultado { … }</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Es la regla del <a href="https://aaramirez.github.io/go/04-interfaces-y-genericos.html" target="_blank" rel="noopener">capítulo 4</a>, «acepta interfaces, devuelve structs», puesta a trabajar. La interfaz la define quien la <b>usa</b> (<code>RevisarTodos</code>), es de un solo método, y el tipo real, <code>ClienteHTTP</code>, la cumple sin declararlo. En la prueba, un tipo propio también la cumple:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">type falso struct {</span>
+<span class="ln">	demoras map[string]time.Duration // cuánto tarda cada servicio</span>
+<span class="ln">	estados map[string]int</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">func (f falso) Revisar(ctx context.Context, s servicios.Servicio) servicios.Resultado {</span>
+<span class="ln">	select {</span>
+<span class="ln">	case &lt;-time.After(f.demoras[s.Nombre]):</span>
+<span class="ln">		return servicios.Resultado{Servicio: s, Estado: f.estados[s.Nombre], Duracion: f.demoras[s.Nombre]}</span>
+<span class="ln">	case &lt;-ctx.Done():</span>
+<span class="ln">		return servicios.Resultado{Servicio: s, Err: ctx.Err()}</span>
+<span class="ln">	}</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p><code>falso</code> no toca la red: responde lo que la prueba le diga, y respeta el contexto igual que el verdadero. Con él, <code>TestRevisarTodosConservaElOrden</code> comprueba que los resultados salen en el orden de la lista aunque las goroutines terminen en desorden (en la prueba, la primera es la más lenta y termina última), y que un 503 no cuenta como servicio en pie. En Go no hace falta un marco de «mocks» para esto: una interfaz pequeña y un struct de diez líneas bastan, y en el proyecto no hay ninguna biblioteca de terceros. (Hay generadores de dobles, como <code>gomock</code> o <code>mockery</code>, pero para interfaces de uno o dos métodos casi nunca compensan.)</p></div><figure class="fig fig-arquitectura" id="08-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 400" style="min-width:780px" role="img" aria-label="Un doble de prueba con una interfaz. En el centro, la interfaz Revisor con un método Revisar(ctx, servicio). A la izquierda, RevisarTodos, que la usa y no sabe quién hay detrás. A la derecha, dos tipos que la cumplen sin declararlo: ClienteHTTP, el de verdad, que sale a la red con servicios.Verificar, y falso, el doble de prueba, que responde lo que la prueba le diga, sin red y sin esperar. En producción se le pasa ClienteHTTP; en una prueba, falso.">
+<defs>
+<marker id="f08d3-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<rect x="20" y="140" width="220" height="80" rx="8" class="c-red" />
+<text x="130.0" y="177.0" class="t t-xs t-mono k-red" text-anchor="middle">RevisarTodos(ctx, rev, lista)</text>
+<text x="130.0" y="192.0" class="t t-xs t-m" text-anchor="middle">revisa a la vez, en orden</text>
+<rect x="330" y="140" width="220" height="80" rx="8" class="c-tra" />
+<text x="440.0" y="177.0" class="t t-s t-mono k-tra" text-anchor="middle">interface Revisor</text>
+<text x="440.0" y="192.0" class="t t-xs t-m" text-anchor="middle">Revisar(ctx, s) Resultado</text>
+<path d="M240 180H330" class="ln" marker-end="url(#f08d3-a)"/>
+<text x="285" y="172" class="t t-xs t-m" text-anchor="middle">recibe</text>
+<rect x="640" y="50" width="240" height="90" rx="8" class="c-fis" />
+<text x="760.0" y="92.0" class="t t-s t-mono k-fis" text-anchor="middle">ClienteHTTP</text>
+<text x="760.0" y="107.0" class="t t-xs t-m" text-anchor="middle">el de verdad: sale a la red</text>
+<rect x="640" y="230" width="240" height="90" rx="8" class="c-enl" />
+<text x="760.0" y="272.0" class="t t-s t-mono k-enl" text-anchor="middle">falso (en el _test.go)</text>
+<text x="760.0" y="287.0" class="t t-xs t-m" text-anchor="middle">responde lo que la prueba diga</text>
+<path d="M640 100L550 160" class="ln ln-d" marker-end="url(#f08d3-a)"/>
+<path d="M640 270L550 200" class="ln ln-d" marker-end="url(#f08d3-a)"/>
+<text x="590" y="118" class="t t-xs t-m" text-anchor="end">cumple</text>
+<text x="600" y="252" class="t t-xs t-m" text-anchor="end">cumple</text>
+<text x="260" y="62" class="t t-xs t-mono t-m" text-anchor="middle">producción: rev = ClienteHTTP{}</text>
+<text x="260" y="258" class="t t-xs t-mono t-m" text-anchor="middle">prueba: rev = falso{demora: …}</text>
+<path d="M260 68V130" class="ln ln-d" marker-end="url(#f08d3-a)"/>
+<path d="M260 250V230" class="ln ln-d" marker-end="url(#f08d3-a)"/>
+<rect x="20" y="348" width="860" height="36" rx="8" class="caja" />
+<text x="450" y="370" class="t t-xs t-m" text-anchor="middle">Nadie declara «implements»: falso cumple Revisor porque tiene el método. La interfaz la define quien la usa.</text>
+</svg></div><figcaption><b>Un doble de prueba con una interfaz.</b> En el centro, la interfaz <code>Revisor</code> con un método <code>Revisar(ctx, servicio)</code>. A la izquierda, <code>RevisarTodos</code>, que la recibe y no sabe quién hay detrás. A la derecha, dos tipos que la cumplen sin declararlo: <code>ClienteHTTP</code>, el de verdad, que sale a la red con <code>servicios.Verificar</code>, y <code>falso</code>, el doble de prueba, que responde lo que la prueba diga, sin red y sin esperar. En producción se le pasa <code>ClienteHTTP{}</code>; en una prueba, <code>falso{…}</code>.</figcaption></figure><div class="prose"><p>Probar plazos tiene una trampa: una prueba que espera de verdad 900 ms es lenta, y una que apuesta a un margen de tiempo («debería tardar menos de 600 ms») falla de vez en cuando en una máquina cargada. Desde Go 1.25, el paquete <b><code>testing/synctest</code></b> resuelve eso. <code>synctest.Test</code> corre la prueba en una <b>burbuja</b> (<i>bubble</i>) con un <b>reloj falso</b>: dentro de la burbuja, <code>time.Sleep</code>, <code>time.After</code> y los plazos de <code>context</code> usan un tiempo virtual que avanza <b>solo cuando todas las goroutines de la burbuja están bloqueadas esperando</b>, y lo hace instantáneamente. Así se prueba el plazo del capítulo anterior:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func TestRevisarTodosConPlazo(t *testing.T) {</span>
+<span class="ln">	synctest.Test(t, func(t *testing.T) {</span>
+<span class="ln">		lista := []servicios.Servicio{{Nombre: "pedidos"}, {Nombre: "notificaciones"}}</span>
+<span class="ln">		rev := falso{demoras: map[string]time.Duration{"pedidos": 900 * time.Millisecond, "notificaciones": 900 * time.Millisecond}, estados: map[string]int{"pedidos": 200, "notificaciones": 200}}</span>
+<span class="ln"></span>
+<span class="ln">		ctx, cancelar := context.WithTimeout(context.Background(), 500*time.Millisecond)</span>
+<span class="ln">		defer cancelar()</span>
+<span class="ln">		got := RevisarTodos(ctx, rev, lista)</span>
+<span class="ln"></span>
+<span class="ln">		for _, r := range got {</span>
+<span class="ln">			if !errors.Is(r.Err, context.DeadlineExceeded) {</span>
+<span class="ln">				t.Errorf("%s: se esperaba plazo vencido y llegó %v", r.Servicio.Nombre, r.Err)</span>
+<span class="ln">			}</span>
+<span class="ln">		}</span>
+<span class="ln">	})</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La prueba simula 500 ms de plazo y 900 ms de trabajo y termina en microsegundos, de forma determinista. Y si alguna goroutine de la burbuja quedara bloqueada para siempre, <code>synctest.Test</code> falla: es la forma de detectar fugas del capítulo 7 dentro de una prueba. Fue un experimento en Go 1.24 y es general desde Go 1.25.</p></div></section>
+<section><h2>Probar código HTTP con <code>httptest</code></h2><div class="prose"><p>El verificador es un cliente HTTP, y el servicio del capítulo 10 será un servidor HTTP. Los dos se prueban sin salir de la máquina con el paquete <b><code>net/http/httptest</code></b>, que ofrece dos herramientas.</p><p>La primera es <b><code>httptest.NewRecorder</code></b>, para probar un <b>manejador</b> (<i>handler</i>) sin red. La prueba construye una petición con <code>httptest.NewRequest</code>, llama a <code>ServeHTTP</code> del manejador directamente y lee lo que quedó en el <b>grabador</b> (<i>recorder</i>), un <code>ResponseWriter</code> que guarda el código, las cabeceras y el cuerpo:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">req := httptest.NewRequest(http.MethodGet, "/salud/lista", nil)</span>
+<span class="ln">rec := httptest.NewRecorder()</span>
+<span class="ln"></span>
+<span class="ln">Salud("pedidos", 503).ServeHTTP(rec, req)</span>
+<span class="ln"></span>
+<span class="ln">// rec.Code es 503; rec.Body trae el JSON {"error": {...}, "traceId": "..."}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p><code>Salud(nombre, estado)</code> es el manejador de <code>/salud/lista</code> con el sobre de errores del curso: lo mismo que hace el simulador, sin la demora. No hay un puerto ni un socket: es una llamada de función, rápida y determinista, ideal para los casos de borde de un manejador (el código, el JSON (<i>JavaScript Object Notation</i>, el formato de texto de la web), las cabeceras).</p><p>La segunda es <b><code>httptest.NewServer</code></b>, para probar un <b>cliente</b>. Levanta un servidor HTTP de verdad en <code>127.0.0.1</code> con un puerto libre que el sistema elige; <code>srv.URL</code> es su dirección. El cliente le hace una petición por la red local, igual que en producción, y se registra <code>t.Cleanup(srv.Close)</code> para detenerlo al final:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">ok := httptest.NewServer(Salud("pedidos", 200))</span>
+<span class="ln">t.Cleanup(ok.Close)</span>
+<span class="ln">caido := httptest.NewServer(Salud("envios", 503))</span>
+<span class="ln">t.Cleanup(caido.Close)</span>
+<span class="ln"></span>
+<span class="ln">lista := []servicios.Servicio{{Nombre: "pedidos", URL: ok.URL}, {Nombre: "envios", URL: caido.URL}}</span>
+<span class="ln">got := RevisarTodos(context.Background(), ClienteHTTP{}, lista)</span>
+<span class="ln">// Clasificar(got[0]) es "en pie"; Clasificar(got[1]) es "caído"</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Esta prueba recorre el camino completo del cliente: la URL, la petición, el código de estado, el cierre del cuerpo. Y <code>servicios.Verificar</code> y <code>RevisarTodos</code> no cambian para ella: reciben un <code>ClienteHTTP</code> y direcciones, no saben que el servidor es de prueba. Ninguna de las dos herramientas toca servicios ajenos.</p></div><figure class="fig fig-flujo" id="08-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 420" style="min-width:780px" role="img" aria-label="Dos formas de probar código HTTP con httptest. Arriba, NewRecorder: la prueba crea una petición con NewRequest, llama directamente a manejador.ServeHTTP y lee lo que el manejador escribió en el grabador (código, cabeceras y cuerpo); no hay red ni puerto. Abajo, NewServer: levanta un servidor de verdad en 127.0.0.1 con un puerto libre, el cliente le hace una petición por la red local y la prueba lee el resultado; al final, Close lo detiene. El primero prueba un manejador; el segundo, un cliente completo.">
+<defs>
+<marker id="f08d4-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<text x="20" y="26" class="t t-b" text-anchor="start">Probar un manejador: httptest.NewRecorder (sin red)</text>
+<rect x="20" y="44" width="180" height="70" rx="8" class="caja" />
+<text x="110.0" y="76.0" class="t t-s t-mono" text-anchor="middle">la prueba</text>
+<text x="110.0" y="91.0" class="t t-xs t-m" text-anchor="middle">NewRequest(GET, …)</text>
+<rect x="300" y="44" width="200" height="70" rx="8" class="c-fis" />
+<text x="400.0" y="76.0" class="t t-s t-mono k-fis" text-anchor="middle">manejador</text>
+<text x="400.0" y="91.0" class="t t-xs t-m" text-anchor="middle">Salud("pedidos", 503)</text>
+<rect x="600" y="44" width="280" height="70" rx="8" class="c-tra" />
+<text x="740.0" y="76.0" class="t t-s t-mono k-tra" text-anchor="middle">httptest.ResponseRecorder</text>
+<text x="740.0" y="91.0" class="t t-xs t-m" text-anchor="middle">rec.Code, rec.Header(), rec.Body</text>
+<path d="M200 79H300" class="ln" marker-end="url(#f08d4-a)"/>
+<text x="250" y="71" class="t t-xs t-mono t-m" text-anchor="middle">ServeHTTP</text>
+<path d="M500 79H600" class="ln" marker-end="url(#f08d4-a)"/>
+<text x="550" y="71" class="t t-xs t-m" text-anchor="middle">escribe</text>
+<text x="20" y="160" class="t t-b" text-anchor="start">Probar un cliente: httptest.NewServer (servidor real, en 127.0.0.1)</text>
+<rect x="20" y="178" width="180" height="70" rx="8" class="caja" />
+<text x="110.0" y="210.0" class="t t-s t-mono" text-anchor="middle">la prueba</text>
+<text x="110.0" y="225.0" class="t t-xs t-m" text-anchor="middle">srv := NewServer(…)</text>
+<rect x="300" y="178" width="200" height="70" rx="8" class="c-fis" />
+<text x="400.0" y="210.0" class="t t-s t-mono k-fis" text-anchor="middle">cliente</text>
+<text x="400.0" y="225.0" class="t t-xs t-m" text-anchor="middle">Verificar(ctx, s)</text>
+<rect x="600" y="178" width="280" height="70" rx="8" class="c-tra" />
+<text x="740.0" y="210.0" class="t t-s t-mono k-tra" text-anchor="middle">servidor de prueba</text>
+<text x="740.0" y="225.0" class="t t-xs t-m" text-anchor="middle">http://127.0.0.1:&lt;puerto libre&gt;</text>
+<path d="M200 213H300" class="ln" marker-end="url(#f08d4-a)"/>
+<text x="250" y="205" class="t t-xs t-mono t-m" text-anchor="middle">srv.URL</text>
+<path d="M500 213H600" class="ln" marker-end="url(#f08d4-a)"/>
+<text x="550" y="205" class="t t-xs t-m" text-anchor="middle">petición HTTP</text>
+<path d="M600 232H500" class="ln ln-d" marker-end="url(#f08d4-a)"/>
+<path d="M300 240H200" class="ln ln-d" marker-end="url(#f08d4-a)"/>
+<text x="250" y="262" class="t t-xs t-m" text-anchor="middle">Resultado</text>
+<rect x="20" y="304" width="860" height="90" rx="8" class="caja" />
+<text x="450" y="326" class="t t-xs t-m" text-anchor="middle">NewRecorder: rápido, sin puertos, ideal para el manejador y sus casos de borde (códigos, JSON, cabeceras).</text>
+<text x="450" y="346" class="t t-xs t-m" text-anchor="middle">NewServer: prueba el camino completo del cliente (URL, cabeceras, plazos, cancelación) sin salir de tu máquina.</text>
+<text x="450" y="366" class="t t-xs t-mono t-m" text-anchor="middle">t.Cleanup(srv.Close) cierra el servidor al terminar la prueba, pase lo que pase.</text>
+<text x="450" y="384" class="t t-xs t-m" text-anchor="middle">Ninguna de las dos toca servicios ajenos.</text>
+</svg></div><figcaption><b>Dos formas de probar código HTTP con <code>httptest</code>.</b> Arriba, <code>NewRecorder</code>: la prueba crea una petición con <code>NewRequest</code>, llama directamente a <code>ServeHTTP</code> del manejador y lee lo que este escribió en el grabador (código, cabeceras y cuerpo); no hay red ni puerto. Abajo, <code>NewServer</code>: levanta un servidor real en <code>127.0.0.1</code> con un puerto libre, el cliente le hace una petición por la red local y la prueba lee el <code>Resultado</code>; <code>Close</code> lo detiene al final. El primero prueba un manejador; el segundo, un cliente completo.</figcaption></figure></section>
+<section><h2>Benchmarks y <code>b.Loop</code></h2><div class="prose"><p>Una prueba dice si el código es correcto. Un <b>benchmark</b> (<i>benchmark</i>, prueba de rendimiento) dice cuánto cuesta. Se escribe como una función <code>BenchmarkAlgo(b *testing.B)</code> en un archivo <code>_test.go</code>, y desde Go 1.24 se usa <b><code>b.Loop</code></b>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func BenchmarkParsearLinea(b *testing.B) {</span>
+<span class="ln">	for b.Loop() {</span>
+<span class="ln">		ParsearLinea("pedidos http://127.0.0.1:8000/salud/lista")</span>
+<span class="ln">	}</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p><code>b.Loop()</code> devuelve <code>true</code> mientras Go quiera seguir midiendo: el marco repite el cuerpo las veces necesarias, mide el tiempo total y lo divide entre el número de repeticiones. Antes de <code>b.Loop</code> se escribía <code>for i := 0; i &lt; b.N; i++</code>, y había que cuidar a mano que el compilador no descartara el resultado por inútil. <code>b.Loop</code> se encarga de eso, y además ejecuta la preparación una sola vez por cada <code>-count</code>. Los benchmarks no corren con <code>go test</code> a secas: se piden con <code>-bench</code> (una expresión regular; <code>.</code> es «todos»), y como también correrían las pruebas, se acompaña de <code>-run '^$'</code> para saltarlas:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go test -run '^$' -bench . -benchmem ./cap08-pruebas-y-benchmarks</code><button type="button" class="copiar">Copiar</button></div></div></div><p>La salida, en una máquina de ocho núcleos:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">BenchmarkParsearLinea-8              	 3088584	       394.5 ns/op	     176 B/op	       2 allocs/op</span>
+<span class="ln">BenchmarkTabla/filas=5-8             	  658677	      1992 ns/op	     752 B/op	      15 allocs/op</span>
+<span class="ln">BenchmarkTabla/filas=5000-8          	     633	   1848468 ns/op	  954995 B/op	   13491 allocs/op</span>
+<span class="ln">BenchmarkTablaLenta/filas=5-8        	  645289	      1965 ns/op	     936 B/op	      17 allocs/op</span>
+<span class="ln">BenchmarkTablaLenta/filas=5000-8     	       8	 125243138 ns/op	405367265 B/op	   19242 allocs/op</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Cada línea dice el nombre (con <code>-8</code>, los núcleos disponibles), cuántas veces se repitió, y <b>ns/op</b> (nanosegundos por operación). Con <code>-benchmem</code> aparecen también <b>B/op</b> (bytes asignados por operación) y <b>allocs/op</b> (asignaciones de memoria por operación). Esas dos cifras casi no cambian de una corrida a otra; el tiempo sí.</p><p>Aquí hay una lección importante. Los dos benchmarks de tabla comparan dos formas de armar el informe: <code>Tabla</code> con un <code>strings.Builder</code> y <code>TablaLenta</code> pegando con <code>+=</code>. Con 5 filas son parecidos (unos 2 microsegundos). Con 5.000 filas, <code>TablaLenta</code> asigna unos 405 MB por llamada y <code>Tabla</code>, unos 955 KB: unas cuatrocientas veces menos memoria, y decenas de veces menos tiempo (aquí, de 1,8 ms contra 125 ms), porque cada <code>+=</code> copia todo lo que ya se había armado. <b>El tamaño de la entrada importa</b>: un benchmark con 5 filas habría dicho «da igual», y habría sido cierto solo ahí.</p><p>Y una advertencia sobre las cifras de tiempo: <b>cambian mucho entre corridas</b>. Estas son de una corrida con la máquina tranquila; en otra, con otras cosas corriendo, el mismo <code>BenchmarkParsearLinea</code> dio 2260 ns/op (casi seis veces más) y <code>Tabla/filas=5000</code> dio entre 3 y 18 ms. Para decidir algo se repite con <code>-count=10</code> y se compara con la herramienta <code>benchstat</code> (del repositorio <code>golang.org/x/perf</code>), que agrega las corridas y dice si la diferencia es real. Esta herramienta no está en el proyecto.</p></div></section>
+<section><h2>Fuzzing: entradas generadas al azar</h2><div class="prose"><p>Una tabla de casos solo prueba lo que a ti se te ocurrió. El <b>fuzzing</b> (<i>fuzzing</i>, «prueba de entradas aleatorias») le deja la imaginación a la máquina: <code>go test</code> inventa entradas, las muta a partir de unos ejemplos, mide qué partes del código recorre cada una y se queda con las que abren caminos nuevos. Existe en la biblioteca estándar desde Go 1.18.</p><p>Un fuzz no dice <b>cuál es la respuesta correcta</b> (no puede saber qué debería devolver <code>ParsearLinea</code> para una cadena inventada). Dice qué debe cumplirse <b>siempre</b>: una <b>propiedad</b> (<i>property</i>). Esta es la de <code>ParsearLinea</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func FuzzParsearLinea(f *testing.F) {</span>
+<span class="ln">	f.Add("pedidos http://127.0.0.1:8000/salud/lista") // el corpus de partida</span>
+<span class="ln">	f.Add("pedidos")</span>
+<span class="ln">	f.Add("# comentario")</span>
+<span class="ln"></span>
+<span class="ln">	f.Fuzz(func(t *testing.T, linea string) {</span>
+<span class="ln">		s, err := ParsearLinea(linea)</span>
+<span class="ln">		if err != nil {</span>
+<span class="ln">			return // rechazar está bien; lo que no puede pasar es un pánico</span>
+<span class="ln">		}</span>
+<span class="ln">		u, err := url.Parse(s.URL)</span>
+<span class="ln">		if err != nil || (u.Scheme != "http" &amp;&amp; u.Scheme != "https") || u.Host == "" {</span>
+<span class="ln">			t.Fatalf("la URL %q de la línea %q no sirve para una petición", s.URL, linea)</span>
+<span class="ln">		}</span>
+<span class="ln">		otra, err := ParsearLinea(s.Nombre + " " + s.URL) // ida y vuelta</span>
+<span class="ln">		if err != nil || otra != s {</span>
+<span class="ln">			t.Fatalf("la ida y vuelta falló: %+v -&gt; %+v (%v)", s, otra, err)</span>
+<span class="ln">		}</span>
+<span class="ln">	})</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Tres propiedades: no hay pánico, lo que se acepta sirve de verdad, y si lo escribes de nuevo y lo vuelves a leer, da lo mismo. Se corre con <code>go test -fuzz=FuzzParsearLinea -fuzztime=15s</code> (sin <code>-fuzztime</code>, corre hasta que lo detengas con Ctrl+C). Contra la versión correcta pasó cientos de miles de ejecuciones sin fallar:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">fuzz: elapsed: 15s, execs: 415871 (31346/sec), new interesting: 42 (total: 302)</span>
+<span class="ln">PASS</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El resultado interesante es contra una versión <b>con un defecto</b>. Con la versión ingenua de <code>ParsearLinea</code> (la que solo comprueba que <code>url.Parse</code> no falle), el fuzzer encontró un contraejemplo <b>en menos de un segundo</b>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">--- FAIL: FuzzParsearLinea (0.18s)</span>
+<span class="ln">    rendimiento_test.go:80: la URL "0" de la línea "0 0" no sirve para una petición</span>
+<span class="ln"></span>
+<span class="ln">    Failing input written to testdata\fuzz\FuzzParsearLinea\b0118fa98fb2891d</span>
+<span class="ln">    To re-run:</span>
+<span class="ln">    go test -run=FuzzParsearLinea/b0118fa98fb2891d</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La línea <code>0 0</code> (nombre «0», URL «0») no es una dirección que sirva, pero <code>url.Parse("0")</code> no se queja. La entrada se guardó, <b>minimizada</b>, en <code>testdata/fuzz/FuzzParsearLinea/</code>, y desde entonces <code>go test</code> a secas la corre como una prueba de regresión: el contraejemplo no se pierde. El archivo guardado tiene dos líneas: <code>go test fuzz v1</code> y <code>string("0 0")</code>.</p></div><figure class="fig fig-flujo" id="08-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:780px" role="img" aria-label="Cómo trabajan un benchmark y el fuzzing. Panel izquierdo, el benchmark: go test elige un número de repeticiones N, ejecuta el cuerpo del bucle for b.Loop() N veces, mide el tiempo total y lo divide entre N para dar ns/op, y con -benchmem también bytes y asignaciones por operación; si la medida no es estable, repite con un N mayor. Panel derecho, el fuzzing: parte de un corpus de ejemplos, muta una entrada al azar, la ejecuta contra la función, y si encuentra un camino de código nuevo la guarda en el corpus; si la propiedad falla, guarda la entrada que rompió el código en testdata/fuzz y esa entrada se vuelve una prueba de regresión.">
+<defs>
+<marker id="f08d5-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<rect x="20" y="20" width="410" height="400" rx="8" class="caja" />
+<text x="225" y="46" class="t t-b" text-anchor="middle">Benchmark: medir</text>
+<rect x="50" y="64" width="350" height="44" rx="8" class="c-tra" />
+<text x="225.0" y="90.0" class="t t-xs t-mono k-tra" text-anchor="middle">for b.Loop() { ParsearLinea(…) }</text>
+<path d="M225 108V130" class="ln" marker-end="url(#f08d5-a)"/>
+<rect x="50" y="132" width="350" height="44" rx="8" class="caja" />
+<text x="225.0" y="158.0" class="t t-xs" text-anchor="middle">go test elige N y repite el cuerpo N veces</text>
+<path d="M225 176V198" class="ln" marker-end="url(#f08d5-a)"/>
+<rect x="50" y="200" width="350" height="44" rx="8" class="caja" />
+<text x="225.0" y="226.0" class="t t-xs t-mono" text-anchor="middle">tiempo total ÷ N = ns/op</text>
+<path d="M225 244V266" class="ln" marker-end="url(#f08d5-a)"/>
+<rect x="50" y="268" width="350" height="44" rx="8" class="caja" />
+<text x="225.0" y="294.0" class="t t-xs t-mono" text-anchor="middle">-benchmem: bytes/op y allocs/op</text>
+<text x="225" y="342" class="t t-xs t-mono t-m" text-anchor="middle">BenchmarkParsearLinea-8  3088584  394 ns/op</text>
+<text x="225" y="362" class="t t-xs t-m" text-anchor="middle">(las medidas cambian con la carga de la máquina:</text>
+<text x="225" y="376" class="t t-xs t-m" text-anchor="middle">repite con -count y compara con benchstat)</text>
+<rect x="470" y="20" width="410" height="400" rx="8" class="caja" />
+<text x="675" y="46" class="t t-b" text-anchor="middle">Fuzzing: buscar lo inesperado</text>
+<rect x="500" y="64" width="160" height="44" rx="8" class="c-enl" />
+<text x="580.0" y="83.0" class="t t-xs k-enl" text-anchor="middle">corpus de partida</text>
+<text x="580.0" y="98.0" class="t t-xs t-m" text-anchor="middle">f.Add(…) y testdata/</text>
+<rect x="700" y="64" width="150" height="44" rx="8" class="caja" />
+<text x="775.0" y="90.0" class="t t-xs" text-anchor="middle">mutar al azar</text>
+<path d="M660 86H700" class="ln" marker-end="url(#f08d5-a)"/>
+<rect x="700" y="152" width="150" height="44" rx="8" class="c-tra" />
+<text x="775.0" y="178.0" class="t t-xs t-mono k-tra" text-anchor="middle">ejecutar f.Fuzz</text>
+<path d="M775 108V152" class="ln" marker-end="url(#f08d5-a)"/>
+<rect x="500" y="152" width="160" height="44" rx="8" class="caja" />
+<text x="580.0" y="171.0" class="t t-xs" text-anchor="middle">¿camino nuevo?</text>
+<text x="580.0" y="186.0" class="t t-xs t-m" text-anchor="middle">sí: al corpus</text>
+<path d="M700 174H660" class="ln" marker-end="url(#f08d5-a)"/>
+<path d="M580 152V108" class="ln ln-d" marker-end="url(#f08d5-a)"/>
+<rect x="700" y="240" width="150" height="44" rx="8" class="caja" />
+<text x="775.0" y="266.0" class="t t-xs" text-anchor="middle">¿la propiedad falla?</text>
+<path d="M775 196V240" class="ln" marker-end="url(#f08d5-a)"/>
+<rect x="500" y="240" width="160" height="60" rx="8" class="c-red" />
+<text x="580.0" y="267.0" class="t t-xs t-mono k-red" text-anchor="middle">testdata/fuzz/…</text>
+<text x="580.0" y="282.0" class="t t-xs t-m" text-anchor="middle">la entrada, minimizada</text>
+<path d="M700 262H660" class="ln s-warm" marker-end="url(#f08d5-a)"/>
+<text x="675" y="332" class="t t-xs t-b" text-anchor="middle">Propiedades, no respuestas exactas:</text>
+<text x="675" y="350" class="t t-xs t-m" text-anchor="middle">«nunca hay pánico», «lo aceptado sirve»,</text>
+<text x="675" y="366" class="t t-xs t-m" text-anchor="middle">«ida y vuelta da lo mismo».</text>
+<text x="675" y="392" class="t t-xs t-m" text-anchor="middle">Corre hasta que lo detienes o venza -fuzztime.</text>
+</svg></div><figcaption><b>Cómo trabajan un benchmark y el fuzzing.</b> A la izquierda, el benchmark: <code>go test</code> elige un número de repeticiones N, ejecuta el cuerpo de <code>for b.Loop()</code> N veces, mide el tiempo total y lo divide entre N para dar ns/op; con <code>-benchmem</code> también da bytes y asignaciones por operación. A la derecha, el fuzzing: parte de un corpus de ejemplos, muta una entrada al azar, la ejecuta contra la función, y si descubre un camino de código nuevo la guarda en el corpus; si la propiedad falla, guarda la entrada que rompió el código en <code>testdata/fuzz</code> y se vuelve una prueba de regresión.</figcaption></figure><div class="prose"><p>Los argumentos de <code>f.Fuzz</code> solo pueden ser tipos simples (<code>string</code>, <code>[]byte</code>, números, <code>bool</code>). Funciona sobre todo con código que <b>procesa entradas ajenas</b>: un analizador de texto, un decodificador, una función de validación. Y encuentra errores en los que nadie pensó, como un <code>panic</code> por un índice fuera de rango con una cadena vacía.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mide con un benchmark y deja que el fuzzer busque</h3></div><p>Vas a correr los benchmarks con 5 y 5.000 filas y después el fuzzing 15 segundos; los pasos 1 y 2 son de benchmarks y los 3 y 4, de fuzzing, así que hazla después de leer las dos secciones. No necesitan el simulador. Desde la carpeta del proyecto:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go test -run '^$' -bench ParsearLinea -benchmem ./cap08-pruebas-y-benchmarks</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go test -run '^$' -bench Tabla -benchmem ./cap08-pruebas-y-benchmarks</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go test -run '^$' -fuzz FuzzParsearLinea -fuzztime 15s ./cap08-pruebas-y-benchmarks</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En la salida del segundo comando, compara <code>Tabla/filas=5000</code> con <code>TablaLenta/filas=5000</code>: tiempo y también <code>B/op</code>.</span></li><li><span>Corre el segundo comando dos o tres veces y mira cuánto cambian <code>ns/op</code> y cuánto <code>B/op</code>.</span></li><li><span>En el fuzz, anota cuántas ejecuciones por segundo (<code>execs</code>) hace tu máquina.</span></li><li><span>Abre <code>cap08-pruebas-y-benchmarks/pruebas.go</code> y borra la revisión del esquema y el host en <code>ParsearLinea</code> (como en la práctica anterior). Corre otra vez el tercer comando.</span></li></ol><p><b>Qué observar:</b> con 5.000 filas, <code>TablaLenta</code> asigna cientos de megabytes por llamada y <code>Tabla</code>, menos de un megabyte; el tiempo de <code>TablaLenta</code> es decenas de veces mayor. <code>B/op</code> casi no cambia entre corridas; <code>ns/op</code> sí, a veces mucho, así que no se decide con una sola medida. En el fuzz, contra la versión correcta no pasa nada (termina con <code>PASS</code>); con la versión modificada, falla casi de inmediato con una entrada corta como <code>0 0</code>, y deja un archivo en <code>cap08-pruebas-y-benchmarks/testdata/fuzz/FuzzParsearLinea/</code> que desde entonces <code>go test</code> corre solo. Borra esa carpeta <code>testdata</code> y deshaz el cambio al terminar.</p></div></section>
+<section><h2>Perfiles con <code>pprof</code>: CPU, memoria y goroutines</h2><div class="prose"><p>Un benchmark dice que <code>TablaLenta</code> es lento. No dice <b>dónde</b>. Para eso está el <b>perfil</b> (<i>profile</i>): una muestra de dónde estaba el programa mientras corría. Go incluye el perfilador <b><code>pprof</code></b> (herramienta <code>go tool pprof</code>), que viene con el lenguaje. Funciona por <b>muestreo</b>: unas 100 veces por segundo, el <i>runtime</i> (el código de apoyo que Go incluye en todo programa: reparte las goroutines y administra la memoria) anota qué pila de llamadas está ejecutándose, y al final cuenta cuántas veces apareció cada función. Una función que aparece en el 30 % de las muestras es donde se fue el 30 % del tiempo.</p><p>Hay varios tipos de perfil: de <b>CPU</b> (<i>Central Processing Unit</i>: dónde se gasta el procesador), de <b>memoria</b> o <i>heap</i> (el montículo, la zona de memoria donde viven los datos que sobreviven a la llamada: quién la asigna) y de <b>goroutines</b> (cuántas hay y dónde están bloqueadas, la herramienta del capítulo 7 para las fugas). Los benchmarks los generan con una bandera:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go test -run '^$' -bench 'TablaLenta/filas=5000' -cpuprofile cpu.prof ./cap08-pruebas-y-benchmarks</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go tool pprof -top -cum cpu.prof</code><button type="button" class="copiar">Copiar</button></div></div></div><p>La salida de <code>-top</code> es una tabla de funciones con dos columnas que hay que distinguir: <b>flat</b> es el tiempo dentro de la función misma, y <b>cum</b> (<i>cumulative</i>, acumulado) incluye todo lo que ella llama. Esta es una parte de la salida real (la ruta de la biblioteca recortada; en la tuya los porcentajes cambiarán un poco):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">      flat  flat%   sum%        cum   cum%</span>
+<span class="ln">         0     0%     0%      0.97s 32.12%  …/cap08-pruebas-y-benchmarks.TablaLenta</span>
+<span class="ln">         0     0%     0%      0.86s 28.48%  runtime.concatstrings</span>
+<span class="ln">         0     0%     0%      0.65s 21.52%  runtime.gcBgMarkWorker.func2</span>
+<span class="ln">     0.55s 18.21% 18.54%      0.55s 18.21%  runtime.memmove</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Léela así: <code>TablaLenta</code> está en el 32 % de las muestras (cum), casi todo dentro de <code>concatstrings</code>, que es lo que el compilador pone detrás de un <code>+=</code> entre cadenas; y la mayor parte de ese tiempo, <code>memmove</code>, <b>copiar bytes</b> (18 %, flat alto: ahí se gasta de verdad). El culpable es una sola línea: <code>salida += r.String() + "\n"</code> copia todo lo acumulado en cada una de las 5.000 vueltas. Además, el recolector de basura (<code>gcBgMarkWorker</code>, en otra goroutine) ocupa otro 21 %, porque cada copia deja una cadena vieja de basura.</p><p>Un <b>gráfico de llamas</b> (<i>flame graph</i>) dibuja lo mismo: cada caja es una función, su <b>ancho</b> es el porcentaje de muestras, abajo está quien llama y arriba a quién llama. Se busca la caja <b>ancha en la cima</b>, no la más alta. <code>go tool pprof -http=localhost:8081 cpu.prof</code> abre una interfaz web local con el gráfico de llamas (es la vista por omisión desde Go 1.26) y el resto de las vistas.</p></div><figure class="fig fig-comparacion" id="08-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 400" style="min-width:780px" role="img" aria-label="Cómo leer un gráfico de llamas, con el perfil real de TablaLenta con 5000 filas medido en esta máquina. Cada caja es una función y su ancho es el porcentaje de las muestras del procesador en que estuvo en la pila. Abajo está la raíz; encima, lo que ella llama. TablaLenta ocupa el 32 % de las muestras; casi todo es runtime.concatstrings (28 %), que se reparte entre runtime.memmove, copiar los bytes (18 %), y runtime.rawstringtmp, reservar memoria (10 %). A un lado, el recolector de basura, en otras goroutines, ocupa otro 37 %. La función más ancha en la cima, memmove, es la que hay que atacar: pegar cadenas con += copia todo lo acumulado en cada vuelta.">
+<defs>
+<marker id="f08d6-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<text x="20" y="26" class="t t-b" text-anchor="start">Perfil de CPU de BenchmarkTablaLenta/filas=5000 (100 % = todas las muestras)</text>
+<rect x="20.0" y="310" width="273.2" height="34" rx="4" class="c-red" />
+<text x="156.6" y="332" class="t t-xs t-mono" text-anchor="middle">pruebas.TablaLenta 32 %</text>
+<rect x="295.2" y="310" width="316.2" height="34" rx="4" class="c-fis" />
+<text x="453.29999999999995" y="332" class="t t-xs t-mono" text-anchor="middle">recolector de basura (en otras goroutines) 37 %</text>
+<rect x="613.4" y="310" width="264.6" height="34" rx="4" class="caja" />
+<text x="745.7" y="332" class="t t-xs t-mono" text-anchor="middle">planificador y otros 31 %</text>
+<rect x="20.0" y="270" width="243.1" height="34" rx="4" class="c-red" />
+<text x="141.55" y="292" class="t t-xs t-mono" text-anchor="middle">runtime.concatstrings 28 %</text>
+<rect x="265.1" y="270" width="28.1" height="34" rx="4" class="caja" />
+<rect x="20.0" y="230" width="154.52" height="34" rx="4" class="c-red" />
+<text x="97.26" y="252" class="t t-xs t-mono" text-anchor="middle">memmove 18 %</text>
+<rect x="176.52" y="230" width="86.58" height="34" rx="4" class="c-tra" />
+<text x="219.81" y="245" class="t t-xs t-mono" text-anchor="middle">rawstringtmp</text>
+<text x="219.81" y="258" class="t t-xs t-mono" text-anchor="middle">10 %</text>
+<rect x="295.2" y="270" width="182.9" height="34" rx="4" class="c-fis" />
+<text x="386.65" y="292" class="t t-xs t-mono" text-anchor="middle">gcBgMarkWorker.func2 21 %</text>
+<rect x="480.1" y="270" width="131.3" height="34" rx="4" class="c-fis" />
+<text x="545.75" y="292" class="t t-xs t-mono" text-anchor="middle">bgsweep 15 %</text>
+<text x="97.4" y="220" class="t t-xs k-warm" text-anchor="start">← la caja más ancha de la cima: aquí se va el tiempo</text>
+<text x="20" y="100" class="t t-b" text-anchor="start">Cómo se lee</text>
+<text x="20" y="122" class="t t-xs t-m" text-anchor="start">• El ancho de cada caja es el porcentaje de las muestras en que esa función estaba en la pila.</text>
+<text x="20" y="140" class="t t-xs t-m" text-anchor="start">• Abajo está quien llama; encima, a quién llama. El orden de izquierda a derecha no es el orden en el tiempo.</text>
+<text x="20" y="158" class="t t-xs t-m" text-anchor="start">• Se busca la caja ancha y alta en la cima, no la más alta: la cima es donde de verdad se gasta el procesador.</text>
+<text x="20" y="176" class="t t-xs t-m" text-anchor="start">• Aquí: += copia todo lo acumulado en cada vuelta. La solución es strings.Builder (Tabla): de unos 405 MB a unos 955 KB por llamada.</text>
+<text x="20" y="372" class="t t-xs t-m" text-anchor="start">Medido con go test -bench -cpuprofile y go tool pprof en esta máquina; los porcentajes cambian un poco en cada corrida.</text>
+</svg></div><figcaption><b>Cómo leer un gráfico de llamas, con el perfil real de <code>TablaLenta</code>.</b> Cada caja es una función y su ancho es el porcentaje de las muestras. <code>TablaLenta</code> ocupa el 32 %; casi todo es <code>runtime.concatstrings</code> (28 %), que se reparte entre <code>runtime.memmove</code>, copiar los bytes (18 %), y <code>rawstringtmp</code>, reservar memoria (10 %). A un lado, el recolector de basura, en otras goroutines, ocupa otro 37 %. La caja ancha en la cima, <code>memmove</code>, es la que hay que atacar: pegar cadenas con <code>+=</code> copia todo lo acumulado en cada vuelta.</figcaption></figure><div class="prose"><p>Cambiar <code>+=</code> por <code>strings.Builder</code> (la función <code>Tabla</code>) quita <code>memmove</code> del primer plano: baja de 18 % a 3 %. Lo que queda es dar formato a las líneas con <code>fmt.Sprintf</code>, trabajo legítimo. Esa es la regla de la optimización: <b>mide antes de optimizar</b>. Nadie adivina bien dónde se va el tiempo; el perfil lo dice, y después se cambia una cosa y se vuelve a medir con el mismo benchmark. Y una confesión honesta sobre el verificador: casi todo su tiempo es <b>esperar a la red</b>, no usar el procesador, así que su perfil de CPU es casi plano. Por eso se perfila el informe de 5.000 filas y no la revisión de los cinco servicios.</p><p>En un <b>servicio</b> que ya está corriendo, no hay benchmark: se importa el paquete <code>net/http/pprof</code> (con un <code>import _</code>) y el servicio expone rutas bajo <code>/debug/pprof/</code> que <code>go tool pprof</code> puede consultar en vivo: <code>/debug/pprof/profile?seconds=30</code> para CPU, <code>/debug/pprof/heap</code> para memoria y <code>/debug/pprof/goroutine</code> para las goroutines. Esas rutas dan información interna del programa: nunca se publican a Internet.</p></div><div class="lab" id="08-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Gráfico de llamas: perfila el verificador y encuentra la función que consume el tiempo</h3></div><p class="hint">Es el perfil real de <code>TablaLenta</code> (pegar cadenas con <code>+=</code>) con 5.000 filas, medido con <code>go test -cpuprofile</code> en esta máquina, dibujado como gráfico de llamas. Haz clic en las cajas para leer qué es cada una, y pulsa «Mostrar la ruta caliente» para ver el camino de la raíz a la caja más ancha. Después cambia al perfil «Después» (la versión con <code>strings.Builder</code>) y mira cómo <code>memmove</code> deja de dominar. Con la vista «go tool pprof -top -cum» ves el mismo perfil como texto. Los porcentajes son los de una corrida: cambian un poco en cada una.</p><style>
+[id="08-lab-2"] .g8l2-svg{width:100%;max-width:640px;height:auto;display:block;margin:0 auto}
+[id="08-lab-2"] .g8l2-svg text{font-family:var(--f-mono);fill:var(--ink);pointer-events:none}
+[id="08-lab-2"] .g8l2-svg .g8l2-caja{cursor:pointer}
+[id="08-lab-2"] .g8l2-svg .g8l2-caja:focus-visible rect{outline:2px solid var(--accent)}
+[id="08-lab-2"] .g8l2-pre{font:500 .72rem/1.5 var(--f-mono);font-variant-ligatures:none;background:var(--ink);color:var(--paper);border-radius:8px;padding:8px 12px;margin:0;white-space:pre;overflow-x:auto}
+[id="08-lab-2"] .g8l2-ley{font:600 .74rem var(--f-display);color:var(--muted)}
+[id="08-lab-2"] .opciones{grid-template-columns:1fr 1fr}
+[id="08-lab-2"] .readout.texto{display:block;line-height:1.55}
+</style>
+<div class="opciones">
+  <label>Perfil de CPU
+    <select id="g8l2-perfil" aria-label="Perfil de CPU">
+      <option value="antes">Antes: TablaLenta (pega cadenas con +=)</option>
+      <option value="despues">Después: Tabla (usa strings.Builder)</option>
+    </select></label>
+  <label>Vista
+    <select id="g8l2-vista" aria-label="Vista del perfil">
+      <option value="llamas">Gráfico de llamas</option>
+      <option value="top">go tool pprof -top -cum</option>
+    </select></label>
+</div>
+<div class="btns">
+  <button type="button" id="g8l2-ruta" aria-pressed="false">Mostrar la ruta caliente</button>
+  <button type="button" id="g8l2-reto">Reto: ¿dónde se va el tiempo?</button>
+</div>
+<div class="g8l2-ley" id="g8l2-ley"></div>
+<svg class="g8l2-svg" id="g8l2-svg" viewBox="0 0 640 250" preserveAspectRatio="xMidYMin meet" role="img" aria-label="Gráfico de llamas del perfil de CPU: cada caja es una función y su ancho es el porcentaje de las muestras. Haz clic en una caja para leer qué es."></svg>
+<pre class="g8l2-pre" id="g8l2-pre" hidden aria-label="Salida de go tool pprof -top -cum"></pre>
+<div class="readout texto" aria-live="polite"><span id="g8l2-out"></span></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Perfila el informe y encuentra la función que gasta el tiempo</h3></div><p>Vas a generar un perfil de CPU del benchmark lento y a leerlo en texto y, si quieres, en el navegador. Desde la carpeta del proyecto (no necesita el simulador):</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go test -run '^$' -bench TablaLenta/filas=5000 -benchtime 10x -cpuprofile cpu.prof ./cap08-pruebas-y-benchmarks</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go tool pprof -top -cum -nodecount 15 cpu.prof</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go tool pprof -http=localhost:8081 cpu.prof</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Con el segundo comando, busca en la columna <code>cum%</code> dónde aparece <code>TablaLenta</code>, <code>concatstrings</code> y <code>memmove</code>, y en <code>flat%</code> qué función es la de mayor valor.</span></li><li><span>Detén el tercer comando con Ctrl+C cuando termines de mirar: abre una página local en <code>http://localhost:8081</code> (si no se abre sola, entra tú). Ve a <b>View → Flame Graph</b> si no es la vista inicial, y pasa el ratón sobre las cajas.</span></li><li><span>Perfila la versión buena: corre otra vez el primer comando con <code>-bench '^BenchmarkTabla$/filas=5000'</code> (las comillas importan: sin ellas, <code>Tabla</code> también coincidiría con <code>TablaLenta</code>) y lee de nuevo el perfil.</span></li><li><span>Borra <code>cpu.prof</code> y el archivo <code>.test</code> (o <code>.test.exe</code>) que <code>go test</code> dejó en la carpeta.</span></li></ol><p><b>Qué observar:</b> en el perfil de <code>TablaLenta</code>, <code>memmove</code> tiene el <code>flat%</code> más alto de todas las funciones del programa (alrededor del 18 %) y <code>concatstrings</code> y <code>TablaLenta</code> tienen <code>flat</code> 0 con <code>cum</code> alto: solo llaman a otras. En el gráfico de llamas, la caja de <code>memmove</code> es la más ancha de la cima. Con <code>Tabla</code> (<code>strings.Builder</code>, paso 3), <code>memmove</code> casi desaparece y domina <code>fmt.Sprintf</code>, el formato de cada línea. Los porcentajes cambian un poco de una corrida a otra; la forma del perfil, no. (Si <code>-http</code> no abre nada, la salida en texto de <code>-top</code> basta.)</p></div><div class="ml"><b>En la práctica</b><p>Los servicios de Go en producción suelen exponer los perfiles de <code>pprof</code> en un puerto interno, y la rutina es la de este capítulo: salta una alarma de lentitud, alguien baja un perfil de CPU de 30 segundos del servicio vivo, abre el gráfico de llamas y busca la caja ancha. Casi siempre es algo pequeño: una expresión regular que se compila en cada petición, un <code>+=</code> en un bucle, un mapa que se copia entero. Y el cambio de rendimiento se revisa con la medida, no con la intuición: el mismo benchmark antes y después, repetido con <code>-count</code>, y la diferencia comparada con <code>benchstat</code>. Las pruebas por tabla, las pruebas de HTTP con <code>httptest</code> y <code>go test -race</code> en la <b>integración continua</b> (<i>continuous integration</i>, CI: un servidor corre las pruebas en cada cambio) son, además, la forma habitual de cuidar un proyecto de Go; no hay que adoptar un marco distinto para cada equipo.</p></div></section>
+<section><h2>Cobertura</h2><div class="prose"><p>La <b>cobertura</b> (<i>coverage</i>) dice qué porcentaje de las líneas del código ejecutaron las pruebas. Es una bandera más:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go test -cover ./cap08-pruebas-y-benchmarks</code><button type="button" class="copiar">Copiar</button></div></div></div><p>La salida:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">ok  	git.tienda.ejemplo.com/plataforma/verificador/cap08-pruebas-y-benchmarks	1.496s	coverage: 98.1% of statements</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El 98,1 % de las sentencias del paquete. Para ver <b>cuáles</b> faltan: <code>go test -coverprofile=cover.out</code> escribe un archivo y <code>go tool cover -func=cover.out</code> lista cada función con su porcentaje (en esta máquina, solo <code>ParsearLinea</code> queda en 91,7 %: falta el camino en que <code>url.Parse</code> mismo devuelve un error), y <code>go tool cover -html=cover.out -o cover.html</code> genera una página con el código coloreado: en verde lo que corrió, en rojo lo que no.</p><p>La cobertura <b>sirve para encontrar lo que no se probó</b>, no para demostrar que está bien probado. Una línea cubierta no es una línea comprobada: una prueba que llama a una función y no mira el resultado la cubre al 100 % y no comprueba nada. Por eso un número de cobertura como meta de un equipo («80 %») es útil como alarma y peligroso como objetivo. Sirve más la pregunta contraria: ¿qué línea roja es un camino de error que importa, y cuál es una rareza que da igual?</p></div></section>
+<section><h2>Lo que te llevas</h2><div class="prose"><p><b>Pruebas por tabla y medir antes de optimizar.</b> El problema era cambiar el verificador sin miedo y saber dónde se va el tiempo cuando algo va lento. Go trae todo incluido: un archivo <code>_test.go</code> y <code>go test</code> para las <b>pruebas</b>, la <b>tabla de casos</b> con <code>t.Run</code> para que agregar uno sea agregar una fila, una <b>interfaz</b> pequeña (<code>Revisor</code>) para sustituir el cliente real por un <b>doble</b>, <code>testing/synctest</code> para probar plazos sin esperar, <code>httptest</code> (<code>NewRecorder</code> para manejadores, <code>NewServer</code> para clientes) para el código HTTP, <code>b.Loop</code> para los <b>benchmarks</b> (ns/op, B/op, allocs/op, y repetir con <code>-count</code> porque el tiempo varía), el <b>fuzzing</b> para encontrar la entrada en la que nadie pensó (y que queda guardada como prueba), y <b><code>pprof</code></b> con su gráfico de llamas para saber <b>dónde</b> se va el tiempo antes de tocar una línea. La <b>cobertura</b> dice qué no se probó. En el capítulo siguiente, <a href="https://aaramirez.github.io/go/09-herramientas.html" target="_blank" rel="noopener">Herramientas, módulos y binarios</a>, el verificador se convierte en un solo binario con su propia línea de comandos.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué tres reglas hacen que un archivo y una función sean una prueba en Go?</summary><p>El archivo termina en <code>_test.go</code>, la función se llama <code>TestAlgo</code> (prefijo <code>Test</code> y mayúscula) y recibe un <code>*testing.T</code>. Se corre con <code>go test</code>, sin configurar nada.</p></details><details><summary>¿Para qué sirve <code>t.Run</code> en una prueba por tabla?</summary><p>Convierte cada caso en una subprueba con nombre propio: pasa o falla por separado, la salida dice cuál falló, un <code>t.Fatal</code> en un caso no detiene a los demás y se puede correr uno solo con <code>-run 'Prueba/caso'</code>.</p></details><details><summary>¿Por qué <code>RevisarTodos</code> recibe un <code>Revisor</code> y no un cliente HTTP?</summary><p>Porque la interfaz le deja a la prueba pasar un doble que no usa la red y responde lo que ella diga; la función no necesita saber quién hay detrás. La interfaz la define quien la usa y el tipo real la cumple sin declararlo.</p></details><details><summary>¿Cuál es la diferencia entre <code>httptest.NewRecorder</code> y <code>httptest.NewServer</code>?</summary><p><code>NewRecorder</code> prueba un manejador llamando a <code>ServeHTTP</code> directamente, sin red; <code>NewServer</code> levanta un servidor real en <code>127.0.0.1</code> con un puerto libre para probar un cliente completo. Con <code>NewServer</code> se registra <code>t.Cleanup(srv.Close)</code>.</p></details><details><summary>¿Qué miden <code>ns/op</code>, <code>B/op</code> y <code>allocs/op</code>, y por qué no se decide con una sola corrida?</summary><p>Los nanosegundos, los bytes y las asignaciones de memoria por operación. El tiempo cambia mucho con la carga de la máquina, así que se repite con <code>-count</code> y se compara con <code>benchstat</code>; <code>B/op</code> y <code>allocs/op</code> son más estables.</p></details><details><summary>¿Qué es una propiedad en un fuzz y cuál es el valor de la entrada que guarda?</summary><p>Es lo que debe cumplirse siempre, sin saber la respuesta exacta («no hay pánico», «lo aceptado sirve», «ida y vuelta da lo mismo»). La entrada que rompe el código se guarda, minimizada, en <code>testdata/fuzz</code> y desde entonces <code>go test</code> la corre como prueba de regresión.</p></details><details><summary>¿Qué es un ejemplo <code>ExampleAlgo</code> y qué comprueba <code>go test</code> en él?</summary><p>Es una función con un comentario <code>// Output:</code>: <code>go test</code> la ejecuta y compara lo que imprime con el comentario; además aparece en <code>go doc</code> y en pkg.go.dev como documentación que se verifica sola.</p></details><details><summary>En un perfil de CPU, ¿qué diferencia hay entre <code>flat</code> y <code>cum</code>, y qué caja se busca en el gráfico de llamas?</summary><p><code>flat</code> es el tiempo dentro de la función misma; <code>cum</code> incluye lo que ella llama. En el gráfico se busca la caja ancha en la cima (alto <code>flat</code>), que es donde de verdad se gasta el procesador.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué hace <code>t.Parallel()</code> en una subprueba y qué cuidado hay que tener con las variables del bucle (cambió en Go 1.22)?<small>Pista: busca «t.Parallel table-driven tests Go 1.22 loopvar».</small></li><li>¿Cómo se usa <code>benchstat</code> para comparar dos corridas de un benchmark y qué significa el «p-value» que reporta?<small>Pista: busca «benchstat golang.org/x/perf».</small></li><li>¿Qué hace la bandera <code>-shuffle=on</code> de <code>go test</code> y qué defecto de las pruebas ayuda a descubrir?<small>Pista: busca «go test -shuffle».</small></li><li>¿Qué muestra el perfil de bloqueo (<i>block</i>) y el de mutex frente al de CPU?<small>Pista: busca «pprof block profile mutex profile Go».</small></li><li>¿Cómo se mide con <code>b.RunParallel</code> el costo de una función que muchas goroutines llaman a la vez, y cuándo la cifra engaña?<small>Pista: busca «testing.B RunParallel».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://pkg.go.dev/testing" target="_blank" rel="noopener">Package testing <small>la documentación oficial de <code>testing</code>: pruebas, subpruebas, benchmarks con <code>b.Loop</code> y fuzzing, en inglés</small></a><a class="vid" href="https://go.dev/blog/subtests" target="_blank" rel="noopener">Using Subtests and Sub-benchmarks <small>el artículo del blog de Go sobre <code>t.Run</code> y las pruebas por tabla, en inglés</small></a><a class="vid" href="https://go.dev/doc/security/fuzz/" target="_blank" rel="noopener">Go Fuzzing <small>la guía oficial de fuzzing: cómo escribir un fuzz, el corpus y los resultados, en inglés</small></a><a class="vid" href="https://go.dev/blog/pprof" target="_blank" rel="noopener">Profiling Go Programs <small>el artículo clásico del blog de Go sobre <code>pprof</code> y los gráficos de llamas, en inglés</small></a><a class="vid" href="https://pkg.go.dev/net/http/httptest" target="_blank" rel="noopener">Package httptest <small>el grabador de respuestas y el servidor de prueba, en inglés</small></a><a class="vid" href="https://pkg.go.dev/testing/synctest" target="_blank" rel="noopener">Package testing/synctest <small>la burbuja con reloj falso para probar código concurrente, en inglés</small></a><a class="vid" href="https://go.dev/doc/go1.24" target="_blank" rel="noopener">Notas de Go 1.24 <small>donde llegó <code>b.Loop</code>, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="08-lab-1"]');
+  const $=s=>raiz.querySelector(s);
+  // Resultados de ejecutar las tres versiones de ParsearLinea en Go 1.27.5 con cada entrada. El navegador no corre Go: solo los lee.
+  const CASOS=[{"n":"servicio normal","l":"pedidos http://127.0.0.1:8000/salud/lista","esp":true,"inc":true,"completa":{"ok":true,"msg":"{Nombre:pedidos URL:http://127.0.0.1:8000/salud/lista}"},"ingenua":{"ok":true,"msg":"{Nombre:pedidos URL:http://127.0.0.1:8000/salud/lista}"},"sinComentarios":{"ok":true,"msg":"{Nombre:pedidos URL:http://127.0.0.1:8000/salud/lista}"}},{"n":"espacios de más","l":"  pagos \t https://pagos.ejemplo.com/salud  ","esp":true,"inc":true,"completa":{"ok":true,"msg":"{Nombre:pagos URL:https://pagos.ejemplo.com/salud}"},"ingenua":{"ok":true,"msg":"{Nombre:pagos URL:https://pagos.ejemplo.com/salud}"},"sinComentarios":{"ok":true,"msg":"{Nombre:pagos URL:https://pagos.ejemplo.com/salud}"}},{"n":"sin URL","l":"pedidos","esp":false,"inc":true,"completa":{"ok":false,"msg":"se esperaba «nombre URL» y llegó \"pedidos\""},"ingenua":{"ok":false,"msg":"se esperaba «nombre URL» y llegó \"pedidos\""},"sinComentarios":{"ok":false,"msg":"se esperaba «nombre URL» y llegó \"pedidos\""}},{"n":"tres campos","l":"pedidos http://a.b extra","esp":false,"inc":true,"completa":{"ok":false,"msg":"se esperaba «nombre URL» y llegó \"pedidos http://a.b extra\""},"ingenua":{"ok":false,"msg":"se esperaba «nombre URL» y llegó \"pedidos http://a.b extra\""},"sinComentarios":{"ok":false,"msg":"se esperaba «nombre URL» y llegó \"pedidos http://a.b extra\""}},{"n":"esquema que no es http","l":"pedidos ftp://127.0.0.1/x","esp":false,"inc":true,"completa":{"ok":false,"msg":"la URL \"ftp://127.0.0.1/x\" debe ser http o https y tener host"},"ingenua":{"ok":true,"msg":"{Nombre:pedidos URL:ftp://127.0.0.1/x}"},"sinComentarios":{"ok":false,"msg":"la URL \"ftp://127.0.0.1/x\" debe ser http o https y tener host"}},{"n":"URL sin host","l":"pedidos http://","esp":false,"inc":true,"completa":{"ok":false,"msg":"la URL \"http://\" debe ser http o https y tener host"},"ingenua":{"ok":true,"msg":"{Nombre:pedidos URL:http://}"},"sinComentarios":{"ok":false,"msg":"la URL \"http://\" debe ser http o https y tener host"}},{"n":"comentario","l":"# Servicios de Tienda Ejemplo","esp":false,"inc":false,"completa":{"ok":false,"msg":"línea vacía o comentario"},"ingenua":{"ok":false,"msg":"línea vacía o comentario"},"sinComentarios":{"ok":false,"msg":"se esperaba «nombre URL» y llegó \"# Servicios de Tienda Ejemplo\""}},{"n":"línea vacía","l":"","esp":false,"inc":false,"completa":{"ok":false,"msg":"línea vacía o comentario"},"ingenua":{"ok":false,"msg":"línea vacía o comentario"},"sinComentarios":{"ok":false,"msg":"se esperaba «nombre URL» y llegó \"\""}},{"n":"esquema en mayúsculas","l":"inventario HTTP://127.0.0.1:8202/salud/lista","esp":true,"inc":false,"completa":{"ok":true,"msg":"{Nombre:inventario URL:HTTP://127.0.0.1:8202/salud/lista}"},"ingenua":{"ok":true,"msg":"{Nombre:inventario URL:HTTP://127.0.0.1:8202/salud/lista}"},"sinComentarios":{"ok":true,"msg":"{Nombre:inventario URL:HTTP://127.0.0.1:8202/salud/lista}"}},{"n":"URL sin esquema","l":"pedidos 127.0.0.1:8000/salud/lista","esp":false,"inc":false,"completa":{"ok":false,"msg":"la URL \"127.0.0.1:8000/salud/lista\" no es válida: parse \"127.0.0.1:8000/salud/lista\": first path segment in URL cannot contain colon"},"ingenua":{"ok":false,"msg":"la URL \"127.0.0.1:8000/salud/lista\" no es válida: parse \"127.0.0.1:8000/salud/lista\": first path segment in URL cannot contain colon"},"sinComentarios":{"ok":false,"msg":"la URL \"127.0.0.1:8000/salud/lista\" no es válida: parse \"127.0.0.1:8000/salud/lista\": first path segment in URL cannot contain colon"}},{"n":"localhost sin esquema","l":"pedidos localhost:8000","esp":false,"inc":false,"completa":{"ok":false,"msg":"la URL \"localhost:8000\" debe ser http o https y tener host"},"ingenua":{"ok":true,"msg":"{Nombre:pedidos URL:localhost:8000}"},"sinComentarios":{"ok":false,"msg":"la URL \"localhost:8000\" debe ser http o https y tener host"}},{"n":"nombre que empieza con #","l":"#pedidos http://127.0.0.1:8000/salud/lista","esp":false,"inc":false,"completa":{"ok":false,"msg":"línea vacía o comentario"},"ingenua":{"ok":false,"msg":"línea vacía o comentario"},"sinComentarios":{"ok":true,"msg":"{Nombre:#pedidos URL:http://127.0.0.1:8000/salud/lista}"}}];
+  const INI=CASOS.map(c=>({inc:c.inc,esp:c.esp}));
+  let est=INI.map(x=>Object.assign({},x));
+  const nombre=n=>n.replace(/ /g,'_');
+  function pintarTabla(){
+    const cont=$('#g8l1-tabla');cont.textContent='';
+    CASOS.forEach((c,i)=>{
+      const f=document.createElement('div');f.className='g8l1-fila'+(est[i].inc?'':' g8l1-fuera');
+      const cb=document.createElement('input');cb.type='checkbox';cb.checked=est[i].inc;cb.setAttribute('aria-label','Incluir el caso «'+c.n+'»');
+      cb.addEventListener('change',()=>{est[i].inc=cb.checked;pintarTabla();correr();});
+      const mid=document.createElement('div');
+      const b=document.createElement('b');b.textContent=c.n;
+      const co=document.createElement('code');co.textContent=JSON.stringify(c.l);
+      mid.appendChild(b);mid.appendChild(co);
+      const sel=document.createElement('select');sel.setAttribute('aria-label','Resultado esperado para «'+c.n+'»');
+      [['false','→ servicio'],['true','→ error']].forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;sel.appendChild(o);});
+      sel.value=String(!est[i].esp);
+      sel.addEventListener('change',()=>{est[i].esp=sel.value==='false';correr();});
+      f.appendChild(cb);f.appendChild(mid);f.appendChild(sel);
+      cont.appendChild(f);
+    });
+  }
+  function correr(){
+    const impl=$('#g8l1-impl').value;
+    const sal=$('#g8l1-sal');sal.textContent='';
+    let pas=0,fal=0,tot=0;const malos=[];
+    const add=(t,cls)=>{const s=document.createElement('span');if(cls)s.className=cls;s.textContent=t+'\n';sal.appendChild(s);};
+    const lineas=[];
+    CASOS.forEach((c,i)=>{
+      if(!est[i].inc)return;
+      tot++;
+      const r=c[impl];                       // {ok, msg}
+      const quiereOk=est[i].esp;             // true: se espera un servicio
+      const cumple=r.ok===quiereOk;
+      if(cumple){pas++;lineas.push({t:'    --- PASS: TestParsearLinea/'+nombre(c.n)+' (0.00s)',c:'g8l1-ok'});}
+      else{fal++;malos.push(c.n);
+        const got=r.ok?'<nil>':r.msg;
+        lineas.push({t:'    --- FAIL: TestParsearLinea/'+nombre(c.n)+' (0.00s)\n        pruebas_test.go:36: ParsearLinea('+JSON.stringify(c.l)+'): error = '+got+', se esperaba error: '+String(!quiereOk),c:'g8l1-mal'});}
+    });
+    if(!tot){add('(no hay casos: una tabla vacía no prueba nada)');}
+    else{
+      add('=== RUN   TestParsearLinea');
+      add(fal?'--- FAIL: TestParsearLinea (0.00s)':'--- PASS: TestParsearLinea (0.00s)',fal?'g8l1-mal':'g8l1-ok');
+      lineas.forEach(l=>add(l.t,l.c));
+      add(fal?'FAIL':'PASS',fal?'g8l1-mal':'g8l1-ok');
+      add((fal?'FAIL':'ok  ')+'\t…/verificador/cap08-pruebas-y-benchmarks\t0.0s');
+    }
+    let m;
+    if(!tot)m='Marca al menos un caso. Una prueba sin casos pasa siempre, y no dice nada.';
+    else if(!fal)m=pas+' de '+tot+' casos pasan.'+(impl==='completa'?' La versión completa cumple todo lo que la tabla pide.':' Esta versión tiene un defecto, pero la tabla no tiene ningún caso que lo toque: una prueba solo ve lo que le preguntas. Prueba a incluir más casos.');
+    else m=pas+' de '+tot+' casos pasan y '+fal+' falla'+(fal>1?'n':'')+': '+malos.join(', ')+'. '+(impl==='completa'?'La versión es la correcta: el que falla es la expectativa de la tabla. Cuando una prueba falla, el defecto puede estar en el código o en la prueba.':'El mensaje de cada FAIL dice la entrada y lo que se esperaba, y la subprueba lleva el nombre del caso.');
+    $('#g8l1-out').textContent=m;
+  }
+  $('#g8l1-impl').addEventListener('change',correr);
+  $('#g8l1-todos').addEventListener('click',()=>{est.forEach(x=>x.inc=true);pintarTabla();correr();});
+  $('#g8l1-rein').addEventListener('click',()=>{est=INI.map(x=>Object.assign({},x));$('#g8l1-impl').value='completa';pintarTabla();correr();});
+  pintarTabla();correr();
+})();
+</script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="08-lab-2"]');
+  const $=s=>raiz.querySelector(s);
+  const NS='http://www.w3.org/2000/svg';
+  // Perfiles medidos con `go test -bench -cpuprofile` y `go tool pprof` (Go 1.27.5, esta máquina). Los porcentajes son de todas las muestras
+  // y cambian un poco en cada corrida. Las cajas pequeñas se agrupan en «otros».
+  const P={
+    antes:{
+      titulo:'BenchmarkTablaLenta/filas=5000 · 10 iteraciones · 3,02 s de muestras',
+      raices:[
+        {n:'pruebas.TablaLenta',p:32.1,u:1,nota:'Nuestra función: el 32 % de las muestras. Casi todo lo que hace es pegar cadenas con +=.',h:[
+          {n:'runtime.concatstrings',p:28.5,nota:'Lo que el compilador hace con salida += …: crea una cadena nueva y copia lo acumulado más lo nuevo. En cada vuelta de las 5.000.',h:[
+            {n:'runtime.memmove',p:18.2,nota:'Copiar bytes: el 18 % de todas las muestras. Cada vuelta copia todo lo acumulado, así que el costo crece como el cuadrado del número de filas. Esta es la caja ancha de la cima: aquí hay que actuar.'},
+            {n:'rawstringtmp',c:'rawstr',p:10.3,nota:'Reservar la memoria de la cadena nueva (10 %): cada += pide un bloque nuevo, cada vez más grande.'}]},
+          {n:'Resultado.String',p:3.6,nota:'El formato de cada línea con fmt.Sprintf, del paquete servicios. Pesa poco aquí: 3,6 %.'}]},
+        {n:'gcBgMarkWorker.func2',c:'gc mark',p:21.5,nota:'El recolector de basura marcando objetos, en otra goroutine. Trabaja tanto porque cada += deja una cadena vieja de basura: unos 405 MB asignados por llamada.'},
+        {n:'bgsweep',p:15.6,nota:'El recolector de basura barriendo la memoria que ya no se usa: otro costo de asignar tanto.'},
+        {n:'planificador y otros',p:30.8,nota:'Esperas del planificador y funciones del runtime con poco peso cada una.'}],
+      top:'      flat  flat%   sum%        cum   cum%\n         0     0%     0%      1.42s 47.02%  runtime.systemstack\n         0     0%     0%      0.97s 32.12%  …/cap08-pruebas-y-benchmarks.BenchmarkTablaLenta.func1\n         0     0%     0%      0.97s 32.12%  …/cap08-pruebas-y-benchmarks.TablaLenta\n         0     0%     0%      0.86s 28.48%  runtime.concatstring3\n         0     0%     0%      0.86s 28.48%  runtime.concatstrings\n         0     0%     0%      0.65s 21.52%  runtime.gcBgMarkWorker.func2\n     0.01s  0.33%  0.33%      0.65s 21.52%  runtime.gcDrain\n     0.55s 18.21% 18.54%      0.55s 18.21%  runtime.memmove',
+      reto:'La caja más ancha de la cima, dentro de nuestro código, es runtime.memmove (18 % de las muestras), llamada por concatstrings desde TablaLenta. Es copiar bytes, y el culpable es el += de la línea de salida. El arreglo: strings.Builder.'},
+    despues:{
+      titulo:'BenchmarkTabla/filas=5000 · 300 iteraciones · 4,15 s de muestras',
+      raices:[
+        {n:'pruebas.Tabla',p:43.4,u:1,nota:'La versión con strings.Builder: 43 % de las muestras, pero en 300 iteraciones y mucho más rápida por llamada (unos 955 KB asignados, no 405 MB).',h:[
+          {n:'servicios.Resultado.String',p:39.5,nota:'Dar formato a cada línea con fmt.Sprintf, del paquete servicios (no lo tocamos). Ahora es lo que domina: el trabajo útil.',h:[
+            {n:'fmt.Sprintf',p:31.3,nota:'La función de formato de la biblioteca estándar.',h:[
+              {n:'fmt.(*pp).doPrintf',p:24.8,nota:'Interpretar el formato y escribir los campos: el 25 % de las muestras. Es la caja más ancha de la cima, y ya es trabajo legítimo, no un desperdicio nuestro.'},
+              {n:'otros de fmt',p:6.5,nota:'slicebytetostring, newPrinter y free: el resto del costo de Sprintf.'}]},
+            {n:'convTstring',p:6.0,nota:'Convertir argumentos a interface{} para pasarlos a Sprintf.'},
+            {n:'otros',p:2.2,nota:'convT64, Duration.Round y el resto.'}]},
+          {n:'Tabla (propio)',p:3.9,nota:'Lo que hace Tabla por sí misma: escribir en el Builder y contar.'}]},
+        {n:'gcBgMarkWorker.func2',c:'gc mark',p:21.2,nota:'El recolector de basura marcando objetos. Sigue ahí, pero asignar 955 KB por llamada pesa mucho menos que 405 MB.'},
+        {n:'planificador y otros',p:35.4,nota:'Esperas del planificador y funciones del runtime con poco peso cada una.'}],
+      top:'      flat  flat%   sum%        cum   cum%\n         0     0%     0%      1.81s 43.61%  testing.(*B).run1.func1\n         0     0%     0%      1.81s 43.61%  testing.(*B).runN\n         0     0%     0%      1.80s 43.37%  …/cap08-pruebas-y-benchmarks.BenchmarkTabla.func1\n     0.01s  0.24%  0.24%      1.80s 43.37%  …/cap08-pruebas-y-benchmarks.Tabla\n     0.03s  0.72%  0.96%      1.64s 39.52%  …/servicios.Resultado.String\n         0     0%  6.27%      1.30s 31.33%  fmt.Sprintf\n     0.22s  5.30%  6.27%      1.03s 24.82%  fmt.(*pp).doPrintf',
+      reto:'Ahora la caja más ancha de la cima es fmt.(*pp).doPrintf (25 %): el formato de las líneas, que es trabajo útil. memmove bajó de 18 % a 3 %. Se acaba de optimizar lo que importaba; seguir exigiría cambiar el formato, no la forma de armar el texto.'}
+  };
+  let caliente=false,sel=null;
+  const el=(tag,a,t)=>{const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);if(t!==undefined)e.textContent=t;return e;};
+  const fmt=x=>String(x).replace('.',',');
+  // la ruta caliente: de la raíz con más peso, siempre al hijo más ancho
+  function ruta(raices){
+    const r=raices.filter(x=>x.u)[0];const out=[];let n=r;
+    while(n){out.push(n);n=(n.h||[]).slice().sort((a,b)=>b.p-a.p)[0];}
+    return out;
+  }
+  function pintar(){
+    const perfil=P[$('#g8l2-perfil').value],vista=$('#g8l2-vista').value;
+    $('#g8l2-ley').textContent=perfil.titulo;
+    const svg=$('#g8l2-svg'),pre=$('#g8l2-pre');
+    svg.hidden=vista!=='llamas';pre.hidden=vista==='llamas';
+    $('#g8l2-ruta').disabled=vista!=='llamas';
+    if(vista==='top'){
+      pre.textContent=perfil.top+'\n\n(líneas escogidas y recortadas de la salida real; el resto de las filas es del runtime)';
+      $('#g8l2-out').textContent='Así se ve el mismo perfil en texto: flat es el tiempo dentro de la función misma y cum incluye lo que ella llama. memmove tiene flat alto (copia ella); concatstrings y TablaLenta tienen flat 0 y cum alto (solo llaman a otras). Busca el flat alto: ahí se gasta de verdad.';
+      return;
+    }
+    svg.textContent='';
+    const RUTA=caliente?ruta(perfil.raices):[];
+    const W=620,X0=10,ALTO=30,PASO=33;
+    const prof=n=>1+Math.max.apply(null,[0].concat((n.h||[]).map(prof)));
+    const maxN=Math.max.apply(null,perfil.raices.map(prof))-1;
+    const BASE=14+maxN*PASO,TOT=BASE+ALTO+34;
+    svg.setAttribute('viewBox','0 0 640 '+TOT);
+    function dibujar(n,x,nivel){
+      const w=W*n.p/100;
+      const g=el('g',{class:'g8l2-caja',tabindex:0,role:'button','aria-label':n.n+', '+fmt(n.p)+' por ciento'});
+      const enRuta=RUTA.indexOf(n)>=0;
+      const fill=enRuta?'var(--warm-soft)':(n.u?'var(--accent-soft)':'var(--paper)');
+      const str=enRuta?'var(--warm)':(n.u?'var(--accent)':'var(--line)');
+      g.appendChild(el('rect',{x:x,y:BASE-nivel*PASO,width:Math.max(w-1.5,1),height:ALTO,rx:3,fill:fill,stroke:sel===n?'var(--ink)':str,'stroke-width':sel===n?3:1.4}));
+      const etq=fmt(n.p)+' %';
+      const cap=Math.floor((w-6)/6.4);
+      let t=n.n+' '+etq;if(t.length>cap)t=n.n;if(t.length>cap&&n.c)t=n.c;if(cap<4||t.length>cap)t='';
+      if(t)g.appendChild(el('text',{x:x+w/2,y:BASE-nivel*PASO+19,'text-anchor':'middle','font-size':'10.5'},t));
+      const elegir=()=>{sel=n;$('#g8l2-out').textContent=n.n+': '+fmt(n.p)+' % de las muestras. '+n.nota;pintar2();};
+      g.addEventListener('click',elegir);
+      g.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();elegir();}});
+      svg.appendChild(g);
+      let cx=x;(n.h||[]).forEach(h=>{dibujar(h,cx,nivel+1);cx+=W*h.p/100;});
+    }
+    let x=X0;perfil.raices.forEach(r=>{dibujar(r,x,0);x+=W*r.p/100;});
+    svg.appendChild(el('text',{x:X0,y:TOT-8,'font-size':'10','fill':'var(--muted)',style:'fill:var(--muted)'},'Ancho = porcentaje de las muestras del procesador. Abajo, quien llama; arriba, a quién llama.'));
+    if(!sel)$('#g8l2-out').textContent=(caliente?'La ruta caliente va de la raíz al hijo más ancho en cada nivel: ':'Haz clic en una caja para leer qué es. ')+(caliente?ruta(perfil.raices).map(n=>n.n).join(' → ')+'.':'Prueba «Mostrar la ruta caliente» y después cambia al perfil «Después».');
+  }
+  function pintar2(){const o=$('#g8l2-out').textContent;pintar();$('#g8l2-out').textContent=o;}
+  $('#g8l2-perfil').addEventListener('change',()=>{sel=null;pintar();});
+  $('#g8l2-vista').addEventListener('change',()=>{sel=null;pintar();});
+  $('#g8l2-ruta').addEventListener('click',()=>{caliente=!caliente;$('#g8l2-ruta').setAttribute('aria-pressed',String(caliente));$('#g8l2-ruta').textContent=caliente?'Ocultar la ruta caliente':'Mostrar la ruta caliente';sel=null;pintar();});
+  $('#g8l2-reto').addEventListener('click',()=>{
+    const perfil=P[$('#g8l2-perfil').value];
+    if($('#g8l2-vista').value!=='llamas'){$('#g8l2-vista').value='llamas';}
+    caliente=true;$('#g8l2-ruta').setAttribute('aria-pressed','true');$('#g8l2-ruta').textContent='Ocultar la ruta caliente';sel=null;pintar();
+    $('#g8l2-out').textContent=perfil.reto;
+  });
+  new MutationObserver(pintar2).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','class']});
+  pintar();
+})();
+</script>
+</body>
+</html>

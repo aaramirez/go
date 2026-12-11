@@ -1,0 +1,853 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Context y sincronización · Go · Go</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Go, el lenguaje que Google diseñó para servicios de red e infraestructura: simple a propósito, con errores como valores, interfaces implícitas y concurrencia con goroutines y canales, explicada con animaciones.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="context-y-sincronizacion">
+<header class="topbar"><a class="brand" href="index.html"><b>Go</b></a><span class="eyebrow">Curso visual e interactivo · Desarrollo de software</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 07 DE 10</span><h1>Context, cancelación y sincronización</h1><p class="lede">Gonzalo ya tiene un verificador concurrente: revisa los cinco servicios de Tienda Ejemplo en unos 0,9 segundos, lo que tarda el más lento. Pero un día notificaciones se cuelga, y el verificador se queda esperando a un servicio que no va a contestar. Este capítulo le enseña a cancelar: ponerle un plazo a toda la revisión, avisarles a las goroutines que ya no hace falta su trabajo y no dejar ninguna huérfana. Y cuando varias goroutines tienen que tocar el mismo dato, cómo protegerlo con un candado, con una operación atómica o con el detector de carreras.</p></header>
+<section><h2>El problema: goroutines que siguen trabajando cuando nadie espera su resultado</h2><div class="prose"><p>En el capítulo 5, Gonzalo Zambrano, el ingeniero de plataforma de Tienda Ejemplo, volvió concurrente su verificador de servicios: una goroutine por servicio y todas a la vez. El tiempo total pasó de unos 1,55 s (la suma de las cinco demoras) a unos 0,9 s (lo que tarda la más lenta, <code>notificaciones</code>). Funciona. Pero hay dos situaciones que ese verificador no sabe manejar. La primera: <b>¿y si notificaciones tarda 30 segundos, o no responde nunca?</b> Gonzalo quiere saber en un segundo si los servicios están en pie, no esperar a que el peor de ellos se decida. La segunda: <b>¿y si ya tienes la respuesta que necesitabas?</b> Si la función solo necesita la primera respuesta, las otras cuatro goroutines siguen trabajando para nadie.</p></div><div class="analogia"><b>Imagínalo así</b><p>Imagina que mandas a cinco repartidores a cinco tiendas a preguntar si tienen un producto. El primero vuelve con el «sí». Ya no necesitas a los otros cuatro, pero siguen caminando: no saben que tú ya te fuiste. Si les diste un radio, los llamas por él y se devuelven; si no, siguen hasta llegar, esperan en la puerta con el «sí» en la mano y nadie los recibe nunca. Una goroutine sin radio es un repartidor sin radio. En Go, ese radio se llama <code>context.Context</code>: un canal de aviso que baja por toda la cadena de trabajo y que cada goroutine revisa de vez en cuando. Lo mismo pasa con un plazo: «si en 500 milisegundos no volviste, vuélvete».</p></div><div class="prose"><p>El problema tiene nombre: una <b>fuga de goroutines</b> (<i>goroutine leak</i>) es una goroutine que se queda bloqueada para siempre, sin que nadie la espere ni pueda despertarla. Cada una ocupa memoria (unos pocos kilobytes, como viste en el <a href="https://aaramirez.github.io/go/05-goroutines.html" target="_blank" rel="noopener">capítulo 5</a>) y, si en cada petición se fuga una, el servicio se infla hasta que el sistema lo mata. No hay error ni mensaje: solo un consumo que sube.</p><p>Esta es la fuga más típica, y la que escribe casi todo el que empieza. <code>cap07-context-y-sincronizacion/fuga/main.go</code> lanza una goroutine por servicio, todas envían su respuesta a un mismo canal, y la función vuelve con la primera:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func primeroConFuga() int {</span>
+<span class="ln">	salida := make(chan int)</span>
+<span class="ln">	for _, d := range demoras {</span>
+<span class="ln">		go func() {</span>
+<span class="ln">			time.Sleep(d * time.Millisecond)</span>
+<span class="ln">			salida &lt;- int(d)</span>
+<span class="ln">		}()</span>
+<span class="ln">	}</span>
+<span class="ln">	return &lt;-salida</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El canal <code>salida</code> no tiene búfer (el <a href="https://aaramirez.github.io/go/06-canales-y-select.html" target="_blank" rel="noopener">capítulo 6</a> explica por qué): un envío espera a que alguien reciba. La función recibe <b>una sola vez</b>. Las otras cuatro goroutines llegan a <code>salida &lt;- …</code> y se quedan ahí, para siempre. El programa llama a la función tres veces y cuenta con <code>runtime.NumGoroutine()</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">goroutines al empezar: 1</span>
+<span class="ln">después de 3 llamadas con fuga: 13</span>
+<span class="ln">después de 3 llamadas más, sin fuga: 13</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Doce goroutines perdidas: cuatro por cada una de las tres llamadas. La tercera línea es la versión arreglada, que se explica más adelante: no suma ninguna, y por eso el número no cambia; pero las doce de antes no se van solas.</p></div><figure class="fig fig-comparacion" id="07-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 500" style="min-width:740px" role="img" aria-label="Una goroutine sin dueño frente a una con contexto, en milisegundos. Arriba, sin contexto: cinco goroutines revisan servicios y la función devuelve la respuesta más rápida, la de inventario, a los 80 ms. Las otras cuatro siguen trabajando hasta sus 120, 250, 200 y 900 ms y después quedan bloqueadas para siempre intentando enviar su resultado a un canal que nadie va a recibir: una fuga de goroutines. Abajo, con contexto: al volver la función, cancelar() avisa a las demás y las cuatro se detienen en ese mismo instante.">
+<defs>
+<marker id="f07d1-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<text x="20" y="26" class="t t-b" text-anchor="start">Sin contexto: nadie le avisa a las goroutines que ya no hace falta su respuesta</text>
+<text x="20" y="63" class="t t-s t-mono" text-anchor="start">pedidos</text>
+<rect x="150" y="48" width="96.0" height="24" rx="6" class="c-fis" />
+<rect x="246.0" y="48" width="624.0" height="24" rx="6" class="caja" stroke-dasharray="5 4"/>
+<text x="558.0" y="65" class="t t-xs k-warm" text-anchor="middle">bloqueada para siempre en salida &lt;- …</text>
+<text x="20" y="97" class="t t-s t-mono" text-anchor="start">pagos</text>
+<rect x="150" y="82" width="200.0" height="24" rx="6" class="c-fis" />
+<rect x="350.0" y="82" width="520.0" height="24" rx="6" class="caja" stroke-dasharray="5 4"/>
+<text x="610.0" y="99" class="t t-xs k-warm" text-anchor="middle">bloqueada para siempre en salida &lt;- …</text>
+<text x="20" y="131" class="t t-s t-mono" text-anchor="start">inventario</text>
+<rect x="150" y="116" width="64.0" height="24" rx="6" class="c-red" />
+<text x="222.0" y="133" class="t t-xs k-red" text-anchor="start">primera: la función vuelve</text>
+<text x="20" y="165" class="t t-s t-mono" text-anchor="start">envios</text>
+<rect x="150" y="150" width="160.0" height="24" rx="6" class="c-fis" />
+<rect x="310.0" y="150" width="560.0" height="24" rx="6" class="caja" stroke-dasharray="5 4"/>
+<text x="590.0" y="167" class="t t-xs k-warm" text-anchor="middle">bloqueada para siempre en salida &lt;- …</text>
+<text x="20" y="199" class="t t-s t-mono" text-anchor="start">notificaciones</text>
+<rect x="150" y="184" width="720.0" height="24" rx="6" class="c-fis" />
+<rect x="870.0" y="184" width="0.0" height="24" rx="6" class="caja" stroke-dasharray="5 4"/>
+<text x="870.0" y="201" class="t t-xs k-warm" text-anchor="middle">bloqueada ∞</text>
+<path d="M214.0 40V220" class="ln s-warm ln-d"/>
+<path d="M150 232H870.0" class="ln"/>
+<path d="M150.0 227V237" class="ln"/>
+<text x="150.0" y="251" class="t t-xs t-m" text-anchor="middle">0 ms</text>
+<path d="M230.0 227V237" class="ln"/>
+<text x="230.0" y="251" class="t t-xs t-m" text-anchor="middle">100</text>
+<path d="M310.0 227V237" class="ln"/>
+<text x="310.0" y="251" class="t t-xs t-m" text-anchor="middle">200</text>
+<path d="M390.0 227V237" class="ln"/>
+<text x="390.0" y="251" class="t t-xs t-m" text-anchor="middle">300</text>
+<path d="M470.0 227V237" class="ln"/>
+<text x="470.0" y="251" class="t t-xs t-m" text-anchor="middle">400</text>
+<path d="M550.0 227V237" class="ln"/>
+<text x="550.0" y="251" class="t t-xs t-m" text-anchor="middle">500</text>
+<path d="M630.0 227V237" class="ln"/>
+<text x="630.0" y="251" class="t t-xs t-m" text-anchor="middle">600</text>
+<path d="M710.0 227V237" class="ln"/>
+<text x="710.0" y="251" class="t t-xs t-m" text-anchor="middle">700</text>
+<path d="M790.0 227V237" class="ln"/>
+<text x="790.0" y="251" class="t t-xs t-m" text-anchor="middle">800</text>
+<path d="M870.0 227V237" class="ln"/>
+<text x="870.0" y="251" class="t t-xs t-m" text-anchor="middle">900 ms</text>
+<text x="20" y="280" class="t t-b" text-anchor="start">Con contexto: la función cancela al volver y todas salen</text>
+<text x="20" y="315" class="t t-s t-mono" text-anchor="start">pedidos</text>
+<rect x="150" y="300" width="64.0" height="24" rx="6" class="c-fis" />
+<text x="222.0" y="317" class="t t-xs t-m" text-anchor="start">ctx.Done(): sale al instante</text>
+<text x="20" y="349" class="t t-s t-mono" text-anchor="start">pagos</text>
+<rect x="150" y="334" width="64.0" height="24" rx="6" class="c-fis" />
+<text x="222.0" y="351" class="t t-xs t-m" text-anchor="start">ctx.Done(): sale al instante</text>
+<text x="20" y="383" class="t t-s t-mono" text-anchor="start">inventario</text>
+<rect x="150" y="368" width="64.0" height="24" rx="6" class="c-red" />
+<text x="222.0" y="385" class="t t-xs k-red" text-anchor="start">primera: la función vuelve y llama a cancelar()</text>
+<text x="20" y="417" class="t t-s t-mono" text-anchor="start">envios</text>
+<rect x="150" y="402" width="64.0" height="24" rx="6" class="c-fis" />
+<text x="222.0" y="419" class="t t-xs t-m" text-anchor="start">ctx.Done(): sale al instante</text>
+<text x="20" y="451" class="t t-s t-mono" text-anchor="start">notificaciones</text>
+<rect x="150" y="436" width="64.0" height="24" rx="6" class="c-fis" />
+<text x="222.0" y="453" class="t t-xs t-m" text-anchor="start">ctx.Done(): sale al instante</text>
+<path d="M214.0 292V464" class="ln s-warm ln-d"/>
+<path d="M150 476H870.0" class="ln"/>
+<path d="M150.0 471V481" class="ln"/>
+<text x="150.0" y="495" class="t t-xs t-m" text-anchor="middle">0 ms</text>
+<path d="M230.0 471V481" class="ln"/>
+<text x="230.0" y="495" class="t t-xs t-m" text-anchor="middle">100</text>
+<path d="M310.0 471V481" class="ln"/>
+<text x="310.0" y="495" class="t t-xs t-m" text-anchor="middle">200</text>
+<path d="M390.0 471V481" class="ln"/>
+<text x="390.0" y="495" class="t t-xs t-m" text-anchor="middle">300</text>
+<path d="M470.0 471V481" class="ln"/>
+<text x="470.0" y="495" class="t t-xs t-m" text-anchor="middle">400</text>
+<path d="M550.0 471V481" class="ln"/>
+<text x="550.0" y="495" class="t t-xs t-m" text-anchor="middle">500</text>
+<path d="M630.0 471V481" class="ln"/>
+<text x="630.0" y="495" class="t t-xs t-m" text-anchor="middle">600</text>
+<path d="M710.0 471V481" class="ln"/>
+<text x="710.0" y="495" class="t t-xs t-m" text-anchor="middle">700</text>
+<path d="M790.0 471V481" class="ln"/>
+<text x="790.0" y="495" class="t t-xs t-m" text-anchor="middle">800</text>
+<path d="M870.0 471V481" class="ln"/>
+<text x="870.0" y="495" class="t t-xs t-m" text-anchor="middle">900 ms</text>
+</svg></div><figcaption><b>Una goroutine sin dueño frente a una con contexto.</b> Arriba, sin contexto: cinco goroutines revisan servicios y la función vuelve con la más rápida, inventario, a los 80 ms. Las otras cuatro siguen hasta sus 120, 250, 200 y 900 ms, y después se quedan bloqueadas para siempre intentando enviar su resultado: una fuga. Abajo, con contexto: al volver, la función llama a <code>cancelar()</code> y las cuatro goroutines salen en ese mismo instante. La línea punteada marca el momento en que la función vuelve.</figcaption></figure></section>
+<section><h2><code>context.Context</code>: cancelación, plazos y valores por petición</h2><div class="prose"><p>El paquete <code>context</code> de la biblioteca estándar da el radio del repartidor. Un <b>contexto</b> (<i>context</i>, de tipo <code>context.Context</code>) es un valor que viaja de función en función y que lleva tres cosas: una señal de cancelación, un plazo opcional y algunos valores asociados a la petición. Lo que ve una goroutine de él es muy poco:</p><ul><li><code>ctx.Done()</code> devuelve un canal que <b>se cierra</b> cuando el contexto se cancela o vence su plazo. Se usa en un <code>select</code>, como cualquier canal del capítulo anterior.</li><li><code>ctx.Err()</code> dice por qué terminó: <code>context.Canceled</code> si alguien canceló, o <code>context.DeadlineExceeded</code> si venció el plazo. Mientras el contexto siga vivo, devuelve <code>nil</code>.</li><li><code>ctx.Deadline()</code> dice cuándo vence, si tiene plazo.</li><li><code>ctx.Value(clave)</code> devuelve un valor asociado, o <code>nil</code>.</li></ul><p>Nadie crea un <code>Context</code> desde cero con un literal: se parte de una <b>raíz</b> y se <b>derivan</b> hijos. <code>context.Background()</code> es la raíz de un programa: nunca se cancela y no tiene plazo ni valores. Cada función de derivación devuelve un contexto nuevo, hijo del que recibió, y casi siempre una función <code>cancelar</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">ctx, cancelar := context.WithCancel(padre)               // se cancela cuando llames a cancelar()</span>
+<span class="ln">ctx, cancelar := context.WithTimeout(padre, 500*time.Millisecond) // vence a los 500 ms, o antes si cancelas</span>
+<span class="ln">ctx, cancelar := context.WithDeadline(padre, instante)   // vence en un instante exacto</span>
+<span class="ln">ctx, cancelar := context.WithCancelCause(padre)          // cancelar(err) guarda la causa (Go 1.20)</span>
+<span class="ln">ctx := context.WithValue(padre, clave, valor)            // un hijo que lleva un valor</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p><code>WithTimeout</code> es solo <code>WithDeadline(padre, ahora+duración)</code>. Y la regla que hay que grabarse: <b>siempre se llama a <code>cancelar</code></b>, normalmente con <code>defer cancelar()</code> justo después de crear el contexto. Aunque el plazo ya haya vencido, llamarla libera los temporizadores y las referencias que el contexto reservó; <code>go vet</code> avisa si se te olvida (el análisis se llama <code>lostcancel</code>).</p><p>Los contextos forman un <b>árbol</b>. Cancelar un nodo cancela a <b>todos sus descendientes</b>, y nunca a sus ancestros ni a las otras ramas. Un hijo puede tener un plazo más corto que el padre, pero no más largo: si el padre vence a los 500 ms, el hijo vence a los 500 ms aunque su propio plazo sea de 5 s.</p></div><figure class="fig fig-esquema" id="07-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:780px" role="img" aria-label="El árbol de contextos del verificador. La raíz es context.Background. De ella cuelgan dos ramas: «peticion», creada con WithCancel, y «aparte», otro WithCancel independiente. De «peticion» cuelgan «revision», creada con WithTimeout de 500 ms, y la goroutine de pagos. De «revision» cuelgan las goroutines de pedidos y notificaciones y el nodo «inventario», con un plazo propio de 50 ms. De «aparte» cuelga la goroutine de envios. Regla: cancelar un nodo cancela a todos sus descendientes y nunca a sus ancestros ni a las otras ramas.">
+<defs>
+<marker id="f07d2-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<rect x="20" y="190" width="150" height="50" rx="8" class="c-fis" />
+<text x="95.0" y="212.0" class="t t-s t-mono k-fis" text-anchor="middle">Background</text>
+<text x="95.0" y="227.0" class="t t-xs t-m" text-anchor="middle">la raíz: nunca se cancela</text>
+<rect x="250" y="90" width="190" height="50" rx="8" class="c-red" />
+<text x="345.0" y="112.0" class="t t-s t-mono k-red" text-anchor="middle">peticion</text>
+<text x="345.0" y="127.0" class="t t-xs t-m" text-anchor="middle">WithCancel</text>
+<rect x="250" y="330" width="190" height="50" rx="8" class="c-red" />
+<text x="345.0" y="352.0" class="t t-s t-mono k-red" text-anchor="middle">aparte</text>
+<text x="345.0" y="367.0" class="t t-xs t-m" text-anchor="middle">WithCancel (otro árbol)</text>
+<rect x="520" y="40" width="190" height="50" rx="8" class="c-red" />
+<text x="615.0" y="62.0" class="t t-s t-mono k-red" text-anchor="middle">revision</text>
+<text x="615.0" y="77.0" class="t t-xs t-m" text-anchor="middle">WithTimeout 500 ms</text>
+<rect x="520" y="150" width="190" height="36" rx="8" class="caja" />
+<text x="615.0" y="172.0" class="t t-s t-mono" text-anchor="middle">goroutine pagos</text>
+<rect x="520" y="340" width="190" height="36" rx="8" class="caja" />
+<text x="615.0" y="362.0" class="t t-s t-mono" text-anchor="middle">goroutine envios</text>
+<rect x="750" y="10" width="130" height="36" rx="8" class="caja" />
+<text x="815.0" y="32.0" class="t t-s t-mono" text-anchor="middle">pedidos</text>
+<rect x="750" y="58" width="130" height="36" rx="8" class="caja" />
+<text x="815.0" y="80.0" class="t t-s t-mono" text-anchor="middle">notificaciones</text>
+<rect x="750" y="106" width="130" height="50" rx="8" class="c-red" />
+<text x="815.0" y="128.0" class="t t-s t-mono k-red" text-anchor="middle">inventario</text>
+<text x="815.0" y="143.0" class="t t-xs t-m" text-anchor="middle">WithTimeout 50 ms</text>
+<path d="M170 215L250 120" class="ln s-red" marker-end="url(#f07d2-a)"/>
+<path d="M170 215L250 355" class="ln s-red" marker-end="url(#f07d2-a)"/>
+<path d="M440 105L520 70" class="ln s-red" marker-end="url(#f07d2-a)"/>
+<path d="M440 125L520 168" class="ln s-red" marker-end="url(#f07d2-a)"/>
+<path d="M440 355L520 358" class="ln s-red" marker-end="url(#f07d2-a)"/>
+<path d="M710 55L750 28" class="ln s-red" marker-end="url(#f07d2-a)"/>
+<path d="M710 65L750 76" class="ln s-red" marker-end="url(#f07d2-a)"/>
+<path d="M710 75L750 128" class="ln s-red" marker-end="url(#f07d2-a)"/>
+<rect x="20" y="392" width="840" height="40" rx="8" class="caja" />
+<text x="440" y="409" class="t t-xs t-m" text-anchor="middle">Cancelar un nodo cancela a sus descendientes, nunca a sus ancestros ni a las otras ramas.</text>
+<text x="440" y="424" class="t t-xs t-m" text-anchor="middle">Un hijo puede acortar el plazo del padre (inventario: 50 ms dentro de 500 ms), pero no alargarlo.</text>
+</svg></div><figcaption><b>El árbol de contextos del verificador.</b> La raíz es <code>context.Background</code>. De ella cuelgan dos ramas: <code>peticion</code> (un <code>WithCancel</code>) y <code>aparte</code>, otro <code>WithCancel</code> independiente. De <code>peticion</code> cuelgan <code>revision</code> (un <code>WithTimeout</code> de 500 ms) y la goroutine de pagos; de <code>revision</code> cuelgan las goroutines de pedidos y notificaciones y el nodo <code>inventario</code>, con un plazo propio de 50 ms; de <code>aparte</code> cuelga la de envios. Cancelar un nodo cancela a sus descendientes y nunca a sus ancestros ni a las otras ramas. Un hijo puede acortar el plazo del padre, no alargarlo.</figcaption></figure><div class="prose"><p><code>cap07-context-y-sincronizacion/arbol/main.go</code> construye una versión chica de ese árbol (<code>peticion</code>, <code>revision</code>, <code>traza</code> y <code>aparte</code>), lanza una goroutine en cada nodo y cancela <code>peticion</code> a los 100 ms con una causa. Esto imprime:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">a los 100 ms: se cancela «peticion»</span>
+<span class="ln">peticion  se detuvo: context canceled (causa: el cliente cerró la conexión)</span>
+<span class="ln">revision  se detuvo: context canceled (causa: el cliente cerró la conexión)</span>
+<span class="ln">traza     se detuvo: context canceled (causa: el cliente cerró la conexión)</span>
+<span class="ln">aparte    terminó su trabajo</span>
+<span class="ln">traceId que baja por el árbol: 9daa37e51b591d75</span>
+<span class="ln">traceId visto desde «aparte»: &lt;nil&gt;</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Los tres descendientes de <code>peticion</code> se detienen. <code>aparte</code>, en otro árbol, termina su trabajo. <code>ctx.Err()</code> siempre dice <code>context canceled</code>, y la causa concreta sale de <code>context.Cause(ctx)</code>. Las dos últimas líneas muestran el tercer uso de un contexto: <b>valores por petición</b>. <code>context.WithValue</code> pega un dato al contexto, y todos los que lo derivan lo ven; <code>aparte</code> no, porque no desciende de <code>traza</code>.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">type claveTraza struct{} // un tipo propio: nadie más puede chocar con esta clave</span>
+<span class="ln"></span>
+<span class="ln">ctx = context.WithValue(ctx, claveTraza{}, "9daa37e51b591d75")</span>
+<span class="ln">traza, _ := ctx.Value(claveTraza{}).(string)</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La clave es un tipo propio que no se exporta, para que dos paquetes distintos nunca usen la misma. Y el uso correcto es estrecho: el contexto lleva datos <b>de la petición que cruzan fronteras de funciones y paquetes</b>, como el identificador de traza de un servicio, no parámetros opcionales de una función. Si una función necesita un número, que lo reciba como parámetro: un valor escondido en el contexto no aparece en la firma ni lo revisa el compilador.</p><p>Otras ideas parecidas en lo que ya conoces: <code>AbortController</code> y <code>AbortSignal.timeout(500)</code> en JavaScript, o <code>asyncio.timeout(0.5)</code> y la cancelación de tareas en Python. La diferencia de Go es que el contexto es un valor ordinario que <b>tú pasas explícitamente</b>, no algo que el lenguaje agrega por detrás.</p></div><div class="lab" id="07-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Árbol de contextos: cancela un nodo y mira qué goroutines se detienen</h3></div><p class="hint">El árbol es el de la figura anterior, con las cinco goroutines del verificador en las hojas y sus demoras de siempre. Pulsa Iniciar para que corra el reloj (o avanza de a 50 ms con Paso) y, en cualquier momento, elige un nodo y pulsa «Cancelar este nodo». Mira qué ramas se apagan y con qué error: <code>context canceled</code> si alguien canceló, <code>context deadline exceeded</code> si venció un plazo. Prueba tres cosas: cancela <code>aparte</code> y comprueba que no toca a las demás; cancela <code>revision</code> y mira que <code>pagos</code> sigue; deja correr hasta los 500 ms y mira qué hace el plazo de <code>revision</code> con notificaciones, y a los 50 ms qué pasa con <code>inventario</code>, que trabaja 80. Todo es una simulación con los mismos plazos del programa <code>arbol</code> y del verificador.</p><style>
+[id="07-lab-1"] .g7l1-rot{font:700 .7rem var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:4px}
+[id="07-lab-1"] .g7l1-svg{width:100%;max-width:640px;height:auto;display:block;margin:0 auto}
+[id="07-lab-1"] .g7l1-svg text{font-family:var(--f-mono);fill:var(--ink)}
+[id="07-lab-1"] .g7l1-svg .g7l1-nodo{cursor:pointer}
+[id="07-lab-1"] .g7l1-svg .g7l1-nodo:focus-visible rect{outline:2px solid var(--accent)}
+[id="07-lab-1"] .g7l1-svg .g7l1-sel rect{stroke-width:3}
+[id="07-lab-1"] .g7l1-reloj{font:600 .8rem var(--f-display);color:var(--muted)}
+[id="07-lab-1"] .opciones{grid-template-columns:1fr 1fr}
+[id="07-lab-1"] .readout.texto{display:block;line-height:1.55}
+</style>
+<div class="opciones">
+  <label>Nodo elegido
+    <select id="g7l1-nodo" aria-label="Nodo del árbol de contextos"></select></label>
+  <label>Velocidad
+    <select id="g7l1-vel" aria-label="Velocidad del reloj">
+      <option value="150">Lenta (150 ms por segundo)</option><option value="300" selected>Normal (300 ms por segundo)</option><option value="700">Rápida (700 ms por segundo)</option>
+    </select></label>
+</div>
+<div class="btns">
+  <button type="button" id="g7l1-paso">Paso (+50 ms)</button>
+  <button type="button" id="g7l1-play" aria-pressed="false">Iniciar</button>
+  <button type="button" id="g7l1-cancelar">Cancelar este nodo</button>
+  <button type="button" id="g7l1-rein">Reiniciar</button>
+</div>
+<div class="g7l1-reloj" id="g7l1-reloj"></div>
+<svg class="g7l1-svg" id="g7l1-svg" viewBox="0 0 720 370" role="img" aria-label="Árbol de contextos del verificador con las cinco goroutines en las hojas. Elige un nodo y cancélalo para ver qué ramas se detienen."></svg>
+<div class="readout texto" aria-live="polite"><span id="g7l1-out"></span></div></div></section>
+<section><h2>Pasar el contexto por toda la cadena de llamadas</h2><div class="prose"><p>Un contexto solo sirve si <b>llega</b> hasta quien espera. La convención de Go es estricta, y por eso el código de Go se parece tanto de un proyecto a otro:</p><ol class="steps"><li><span>Toda función que puede tardar (red, disco, una espera) <b>recibe el contexto como primer parámetro</b>, llamado <code>ctx</code>.</span></li><li><span>No se guarda en un struct: se pasa de llamada en llamada. (Hay una razón, que explica un artículo del blog de Go: un contexto pertenece a <i>una</i> petición, y un struct vive más que ella.)</span></li><li><span>No se pasa <code>nil</code>: si todavía no sabes cuál usar, <code>context.TODO()</code> deja una marca visible para completarla después.</span></li><li><span>Quien lo crea con <code>WithTimeout</code> o <code>WithCancel</code> es quien llama a <code>cancelar</code>.</span></li></ol><p>El verificador ya sigue esa cadena desde el capítulo 5. <code>servicios.Verificar(ctx, cliente, s)</code> lo recibe primero y lo entrega a la petición:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func Verificar(ctx context.Context, cliente *http.Client, s Servicio) Resultado {</span>
+<span class="ln">	inicio := time.Now()</span>
+<span class="ln">	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.URL, nil)</span>
+<span class="ln">	// ...</span>
+<span class="ln">	resp, err := cliente.Do(req)</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p><code>http.NewRequestWithContext</code> ata la petición al contexto: si el contexto se cancela o vence, <code>cliente.Do</code> interrumpe la espera y devuelve un error. Y ese error <b>envuelve</b> el del contexto, así que se reconoce con lo que aprendiste en el <a href="https://aaramirez.github.io/go/03-errores-como-valores.html" target="_blank" rel="noopener">capítulo 3</a>: <code>errors.Is(err, context.DeadlineExceeded)</code> es verdadero. Lo mismo pasa con <code>database/sql</code> (<code>db.QueryContext(ctx, …)</code>) y con casi cualquier biblioteca de entrada y salida.</p><p><code>cap07-context-y-sincronizacion/plazo/main.go</code> es el verificador concurrente con un único contexto con plazo para <b>toda</b> la revisión. El contexto nace en <code>main</code> y baja a cada goroutine:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">ctx, cancelar := context.WithTimeout(context.Background(), plazo)</span>
+<span class="ln">defer cancelar()</span>
+<span class="ln"></span>
+<span class="ln">resultados := make([]servicios.Resultado, len(lista))</span>
+<span class="ln">var espera sync.WaitGroup</span>
+<span class="ln">for i, s := range lista {</span>
+<span class="ln">	espera.Go(func() {</span>
+<span class="ln">		resultados[i] = servicios.Verificar(ctx, http.DefaultClient, s)</span>
+<span class="ln">	})</span>
+<span class="ln">}</span>
+<span class="ln">espera.Wait()</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>(<code>espera.Go</code> es la forma de Go 1.25 de lanzar una goroutine y sumarla al grupo en un solo paso; cada goroutine escribe <b>su propia casilla</b> del slice, así que no pisan los mismos datos.) Con el simulador en marcha y un plazo de 500 ms, el programa imprime:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">pedidos         200     123 ms</span>
+<span class="ln">pagos           200     255 ms</span>
+<span class="ln">inventario      200      83 ms</span>
+<span class="ln">envios          503     203 ms</span>
+<span class="ln">notificaciones  error   501 ms  Get "http://127.0.0.1:8204/salud/lista": context deadline exceeded</span>
+<span class="ln">3 de 5 servicios en pie; total 502 ms (plazo 500ms)</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Solo <code>notificaciones</code> vence: tarda unos 900 ms y el plazo es de 500. <code>envios</code> no es un error del programa: respondió, con un 503. Con 250 ms vencen <code>pagos</code> (tarda unos 250, justo en el borde) y <code>notificaciones</code>; con 100 ms solo alcanza a responder <code>inventario</code>. Y como el simulador mira el contexto de cada petición, cuando el verificador se va, <b>el servidor también se entera</b>: la conexión se cierra y la petición del lado del servidor se cancela. La cancelación cruza la red.</p></div><figure class="fig fig-flujo" id="07-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 360" style="min-width:740px" role="img" aria-label="El verificador concurrente con un plazo de 500 ms para toda la revisión, en milisegundos. Pedidos responde 200 a los unos 120 ms, inventario 200 a los unos 80 ms, pagos 200 a los unos 250 ms y envios 503 a los unos 200 ms. Notificaciones tardaría unos 900 ms: a los 500 ms vence el plazo y su petición termina con el error context deadline exceeded. El contexto con plazo nace en main y baja hasta cada llamada a Verificar.">
+<defs>
+<marker id="f07d3-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<text x="20" y="26" class="t t-s t-mono" text-anchor="start">ctx, cancelar := context.WithTimeout(context.Background(), 500*time.Millisecond)</text>
+<text x="20" y="67" class="t t-s t-mono" text-anchor="start">pedidos</text>
+<rect x="150" y="50" width="96.0" height="26" rx="6" class="c-fis" />
+<text x="254.0" y="68" class="t t-xs t-m" text-anchor="start">200 · unos 120 ms</text>
+<text x="20" y="105" class="t t-s t-mono" text-anchor="start">pagos</text>
+<rect x="150" y="88" width="200.0" height="26" rx="6" class="c-fis" />
+<text x="358.0" y="106" class="t t-xs t-m" text-anchor="start">200 · unos 250 ms</text>
+<text x="20" y="143" class="t t-s t-mono" text-anchor="start">inventario</text>
+<rect x="150" y="126" width="64.0" height="26" rx="6" class="c-fis" />
+<text x="222.0" y="144" class="t t-xs t-m" text-anchor="start">200 · unos 80 ms</text>
+<text x="20" y="181" class="t t-s t-mono" text-anchor="start">envios</text>
+<rect x="150" y="164" width="160.0" height="26" rx="6" class="c-red" />
+<text x="318.0" y="182" class="t t-xs t-m" text-anchor="start">503 · unos 200 ms</text>
+<text x="20" y="219" class="t t-s t-mono" text-anchor="start">notificaciones</text>
+<rect x="150" y="202" width="400.0" height="26" rx="6" class="c-fis" />
+<text x="350.0" y="219" class="t t-xs t-mono k-fis" text-anchor="middle">esperando… (500 ms)</text>
+<rect x="550.0" y="202" width="320.0" height="26" rx="6" class="caja" stroke-dasharray="5 4"/>
+<text x="710.0" y="219" class="t t-xs t-m" text-anchor="middle">habría tardado hasta aquí</text>
+<text x="556.0" y="246" class="t t-xs k-warm" text-anchor="start">context deadline exceeded</text>
+<path d="M550.0 42V252" class="ln s-warm"/>
+<text x="550.0" y="38" class="t t-xs k-warm" text-anchor="middle">plazo: 500 ms</text>
+<path d="M150 268H870.0" class="ln"/>
+<path d="M150.0 263V273" class="ln"/>
+<text x="150.0" y="287" class="t t-xs t-m" text-anchor="middle">0 ms</text>
+<path d="M230.0 263V273" class="ln"/>
+<text x="230.0" y="287" class="t t-xs t-m" text-anchor="middle">100</text>
+<path d="M310.0 263V273" class="ln"/>
+<text x="310.0" y="287" class="t t-xs t-m" text-anchor="middle">200</text>
+<path d="M390.0 263V273" class="ln"/>
+<text x="390.0" y="287" class="t t-xs t-m" text-anchor="middle">300</text>
+<path d="M470.0 263V273" class="ln"/>
+<text x="470.0" y="287" class="t t-xs t-m" text-anchor="middle">400</text>
+<path d="M550.0 263V273" class="ln"/>
+<text x="550.0" y="287" class="t t-xs t-m" text-anchor="middle">500</text>
+<path d="M630.0 263V273" class="ln"/>
+<text x="630.0" y="287" class="t t-xs t-m" text-anchor="middle">600</text>
+<path d="M710.0 263V273" class="ln"/>
+<text x="710.0" y="287" class="t t-xs t-m" text-anchor="middle">700</text>
+<path d="M790.0 263V273" class="ln"/>
+<text x="790.0" y="287" class="t t-xs t-m" text-anchor="middle">800</text>
+<path d="M870.0 263V273" class="ln"/>
+<text x="870.0" y="287" class="t t-xs t-m" text-anchor="middle">900 ms</text>
+<rect x="20" y="304" width="860" height="40" rx="8" class="caja" />
+<text x="450" y="322" class="t t-xs t-m" text-anchor="middle">Un solo plazo para toda la revisión: el contexto nace en main y baja a cada Verificar(ctx, …).</text>
+<text x="450" y="337" class="t t-xs t-m" text-anchor="middle">Los servicios que alcanzan a responder entregan su resultado; el que no, devuelve un error en lugar de colgar al programa.</text>
+</svg></div><figcaption><b>El plazo de 500 ms sobre las cinco revisiones, en milisegundos.</b> Pedidos responde 200 a los unos 120 ms, inventario 200 a los unos 80, pagos 200 a los unos 250 y envios 503 a los unos 200. Notificaciones tardaría unos 900: a los 500 ms vence el plazo y su petición termina con <code>context deadline exceeded</code>. El contexto con plazo nace en <code>main</code> y baja hasta cada llamada a <code>Verificar</code>.</figcaption></figure><div class="lab" id="07-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>El verificador con plazo: baja el tiempo límite y mira qué servicios alcanzan a responder</h3></div><p class="hint">Mueve el deslizador del plazo, de 0 a 2000 ms. A la izquierda de la línea del plazo, el servicio alcanzó a responder; a la derecha, vence. Abajo aparece la salida del verificador línea por línea, como la imprime <code>Resultado.String()</code>. Prueba tres valores: 500 ms (solo vence notificaciones), 250 ms (pagos queda justo en el borde y también vence) y 100 ms (solo responde inventario). Después cambia a «secuencial»: con un único plazo para toda la cadena, los servicios que quedan al final ni siquiera llegan a empezar. Las duraciones son las de una corrida real, cambian unos milisegundos en cada corrida; el modo secuencial es simulado con las mismas demoras.</p><style>
+[id="07-lab-2"] .g7l2-rot{font:700 .7rem var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:4px}
+[id="07-lab-2"] .g7l2-svg{width:100%;max-width:640px;height:auto;display:block;margin:0 auto}
+[id="07-lab-2"] .g7l2-svg text{font-family:var(--f-mono);fill:var(--ink)}
+[id="07-lab-2"] .g7l2-plazo{display:grid;gap:4px}
+[id="07-lab-2"] .g7l2-plazo input[type=range]{width:100%}
+[id="07-lab-2"] .g7l2-pre{font:500 .78rem/1.55 var(--f-mono);font-variant-ligatures:none;background:var(--ink);color:var(--paper);border-radius:8px;padding:8px 12px;margin:0;white-space:pre;overflow-x:auto}
+[id="07-lab-2"] .opciones{grid-template-columns:2fr 1fr}
+[id="07-lab-2"] .readout.texto{display:block;line-height:1.55}
+</style>
+<div class="opciones">
+  <label class="g7l2-plazo">Plazo de toda la revisión: <b id="g7l2-ms">500 ms</b>
+    <input type="range" id="g7l2-plazo" min="0" max="2000" step="50" value="500" aria-label="Plazo en milisegundos"></label>
+  <label>Modo
+    <select id="g7l2-modo" aria-label="Modo de la revisión">
+      <option value="con">Concurrente (una goroutine por servicio)</option>
+      <option value="sec">Secuencial (uno tras otro, simulado)</option>
+    </select></label>
+</div>
+<div class="btns">
+  <button type="button" id="g7l2-p500">500 ms</button>
+  <button type="button" id="g7l2-p250">250 ms</button>
+  <button type="button" id="g7l2-p100">100 ms</button>
+  <button type="button" id="g7l2-p2000">2 s (el de siempre)</button>
+</div>
+<svg class="g7l2-svg" id="g7l2-svg" viewBox="0 0 640 276" role="img" aria-label="Cinco barras, una por servicio, sobre una línea de tiempo de 0 a 2000 milisegundos, con una línea vertical en el plazo elegido."></svg>
+<div><span class="g7l2-rot">Salida del verificador</span><pre class="g7l2-pre" id="g7l2-pre" aria-label="Salida del verificador"></pre></div>
+<div class="readout texto" aria-live="polite"><span id="g7l2-out"></span></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Ponle plazo al verificador y baja el tiempo límite</h3></div><p>Vas a correr el verificador concurrente con distintos plazos y a ver qué servicios alcanzan a responder. Necesitas Go 1.25 o más nuevo (<a href="https://go.dev/dl/" target="_blank" rel="noopener">instalador en go.dev/dl</a>; en Windows también <code>winget install GoLang.Go</code>, en macOS <code>brew install go</code>) y el proyecto <code>verificador-go</code> (<a href="https://aaramirez.github.io/go/verificador-go.zip" target="_blank" rel="noopener">verificador-go.zip</a>, sin dependencias que instalar). Abre <b>dos terminales</b> en la carpeta del proyecto. En la primera, el simulador (se detiene con Ctrl+C):</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go run ./cmd/simulador</code><button type="button" class="copiar">Copiar</button></div></div></div><p>En la segunda, el verificador con cuatro plazos distintos (el programa termina con código de salida 1 si algún servicio falla, y <code>go run</code> lo avisa con «exit status 1»; es normal):</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go run ./cap07-context-y-sincronizacion/plazo</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap07-context-y-sincronizacion/plazo 500ms</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap07-context-y-sincronizacion/plazo 250ms</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap07-context-y-sincronizacion/plazo 100ms</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap07-context-y-sincronizacion/primerafalla</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre cada comando y anota qué servicios dicen <code>error</code> y cuánto muestra la columna de milisegundos.</span></li><li><span>Prueba <code>1s</code> y <code>900ms</code>: ¿en qué plazo deja de vencer <code>notificaciones</code>?</span></li><li><span>Corre <code>primerafalla</code> (el verificador que se cancela al primer 503, de la última sección del capítulo) y mira el total y el mensaje de error de <code>pagos</code> y de <code>notificaciones</code>.</span></li><li><span>Detén el simulador (Ctrl+C en la primera terminal) y corre el verificador otra vez con <code>2s</code>.</span></li></ol><p><b>Qué observar:</b> sin argumento el plazo es de 2 s y todos responden (<code>envios</code> con 503, que es una respuesta, no un error). Con <code>500ms</code> vence solo <code>notificaciones</code>, con <code>context deadline exceeded</code>, y el total ronda los 500 ms en lugar de los 900. Con <code>250ms</code> también vence <code>pagos</code>, que tarda unos 250 ms, y con <code>100ms</code> solo responde <code>inventario</code>. En <code>primerafalla</code> el total es de unos 205 ms (no 900) y las dos tareas canceladas llevan en su error la causa, <code>envios respondió 503</code>. Con el simulador detenido, el error es distinto: la conexión se rechaza (el texto cambia según el sistema operativo), y llega casi al instante: no es un plazo, es una falla de red, el caso del capítulo 3. Con <code>1s</code> ya no vence nadie; con <code>900ms</code> todavía vence <code>notificaciones</code> (tarda unos 902-907 ms, apenas más que el plazo), así que el plazo mínimo para que alcance está entre 900 ms y 1 s. Las milésimas varían un poco en cada corrida.</p></div></section>
+<section><h2>Fugas de goroutines y cómo detectarlas</h2><div class="prose"><p>Con la idea del contexto, la fuga de la primera sección tiene dos arreglos. El de verdad, el de esta sección, es que cada goroutine tenga <b>una salida</b>: que su espera y su envío miren a <code>ctx.Done()</code>. Esto es <code>primeroSinFuga</code> en <code>fuga/main.go</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func primeroSinFuga() int {</span>
+<span class="ln">	ctx, cancelar := context.WithCancel(context.Background())</span>
+<span class="ln">	defer cancelar() // al volver, avisa a las demás</span>
+<span class="ln"></span>
+<span class="ln">	salida := make(chan int)</span>
+<span class="ln">	for _, d := range demoras {</span>
+<span class="ln">		go func() {</span>
+<span class="ln">			select {</span>
+<span class="ln">			case &lt;-time.After(d * time.Millisecond): // el trabajo</span>
+<span class="ln">			case &lt;-ctx.Done():</span>
+<span class="ln">				return</span>
+<span class="ln">			}</span>
+<span class="ln">			select {</span>
+<span class="ln">			case salida &lt;- int(d): // entregar...</span>
+<span class="ln">			case &lt;-ctx.Done():     // ...o irse si ya nadie recibe</span>
+<span class="ln">			}</span>
+<span class="ln">		}()</span>
+<span class="ln">	}</span>
+<span class="ln">	return &lt;-salida</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Dos detalles. <code>defer cancelar()</code> se ejecuta cuando la función vuelve, <b>justo después</b> de recibir la primera respuesta: ese es el aviso. Y cada espera es un <code>select</code> con <code>ctx.Done()</code>: sin esa rama, la goroutine no tiene cómo enterarse. Hay un arreglo más barato para este caso concreto: un canal <b>con búfer</b> de tamaño igual al número de goroutines (<code>make(chan int, len(demoras))</code>) permite que todas envíen sin esperar a nadie, y la fuga desaparece sin contexto. Pero solo sirve para un envío por goroutine; en cuanto la goroutine espera algo más, el contexto es lo que hace falta.</p><p>Detectar una fuga, en cambio, es más difícil que arreglarla, porque no falla nada. Hay cuatro herramientas, de la más simple a la más completa:</p><ol class="steps"><li><span><b>Contar.</b> <code>runtime.NumGoroutine()</code> devuelve cuántas hay vivas. Si crece con cada petición y nunca baja, hay fuga. Es lo que hace <code>fuga/main.go</code>, y también se puede publicar como métrica.</span></li><li><span><b>Mirar quiénes son.</b> El perfil de goroutines de <code>pprof</code> (la herramienta de Go que muestra qué hace un programa por dentro: memoria, procesador, goroutines) lista cada una con su pila: en un servidor con <code>net/http/pprof</code>, la dirección <code>/debug/pprof/goroutine?debug=2</code> muestra todas y dónde está bloqueada cada una. Las miles de goroutines bloqueadas en la misma línea son la fuga. El <a href="https://aaramirez.github.io/go/08-pruebas-y-benchmarks.html" target="_blank" rel="noopener">capítulo 8</a> explica <code>pprof</code>.</span></li><li><span><b>El perfil <code>goroutineleak</code> (Go 1.27).</b> Es un perfil nuevo del paquete <code>runtime/pprof</code> que lista solo las goroutines que <b>nunca podrán despertar</b>. Funciona con ayuda del recolector de basura (<i>garbage collector</i>, la parte del tiempo de ejecución que libera la memoria que ya nadie usa): si una goroutine está bloqueada esperando un canal, y ese canal ya no lo alcanza ninguna goroutine que pueda correr, ese canal no se va a despertar nunca. Llegó como experimento en Go 1.26 y es general desde Go 1.27, y sus propias notas avisan que detecta una clase grande de fugas, no todas. <code>cap07-context-y-sincronizacion/detectar/main.go</code> provoca la fuga con plazos vencidos y la pide:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">goroutines al empezar: 1</span>
+<span class="ln">plazo vencido</span>
+<span class="ln">plazo vencido</span>
+<span class="ln">plazo vencido</span>
+<span class="ln">goroutines después de 3 revisiones con plazo vencido: 4</span>
+<span class="ln">goroutineleak profile: total 3</span>
+<span class="ln">  bloqueada en main.revisarConPlazo.func1</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="4" style="counter-reset:st 3"><li><span><b>En las pruebas.</b> El paquete <code>testing/synctest</code> (general desde Go 1.25) corre una prueba en una «burbuja» con reloj falso, y si las goroutines de la burbuja quedan bloqueadas para siempre, la prueba falla. El capítulo 8 lo usa. Existe también la biblioteca <code>goleak</code>, de terceros, que comprueba al final de una prueba que no sobren goroutines; este proyecto no la usa.</span></li></ol><p>Por último, la forma más barata de no tener fugas es no necesitarlas: lanza goroutines <b>con un dueño</b>, un <code>WaitGroup</code> o un grupo que las espera y un contexto que las puede cancelar. Una goroutine lanzada con <code>go f()</code> y olvidada es el origen de casi toda fuga.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Cuenta las goroutines que se fugan</h3></div><p>Vas a correr tres programas que no necesitan el simulador: el primero cuenta goroutines antes y después, el segundo le pide la lista de fugas al propio runtime y el tercero dibuja un árbol de contextos y cancela una rama. Desde la carpeta <code>verificador-go</code>:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go run ./cap07-context-y-sincronizacion/fuga</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap07-context-y-sincronizacion/detectar</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap07-context-y-sincronizacion/arbol</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En <code>fuga</code>, mira los tres números y la explicación de la última línea.</span></li><li><span>Abre <code>fuga/main.go</code> y cambia <code>primeroConFuga</code> para que el canal tenga búfer: <code>make(chan int, len(demoras))</code>. Vuelve a correr y mira cuántas goroutines quedan.</span></li><li><span>En <code>detectar</code>, mira cuántas goroutines dice <code>goroutineleak</code> y dónde están bloqueadas. Si tu Go es anterior a 1.27, el programa lo avisa (el perfil llegó en Go 1.27).</span></li><li><span>En <code>arbol/main.go</code>, cambia el plazo de <code>revision</code>, <code>500*time.Millisecond</code>, por <code>50*time.Millisecond</code>, y vuelve a correr: ¿cómo cambia el motivo por el que se detienen <code>revision</code> y <code>traza</code>?</span></li></ol><p><b>Qué observar:</b> <code>fuga</code> termina con 13 goroutines (la principal y 12 perdidas, cuatro por cada llamada con fuga), y la versión sin fuga no suma ninguna. Con el búfer del paso 2, las dos cifras bajan a 1: todas las goroutines pudieron enviar y salir. En <code>detectar</code>, el contador de goroutines sube a 4 (la principal y tres que quedaron bloqueadas al enviar) y el perfil dice <code>total 3</code>, con la función que las lanzó: la fuga queda señalada con nombre. En <code>arbol</code>, <code>peticion</code>, <code>revision</code> y <code>traza</code> se detienen por cancelación y <code>aparte</code> termina su trabajo; con el plazo de 50 ms, <code>revision</code> y <code>traza</code> se detienen por plazo (<code>context deadline exceeded</code>) antes de que se cancele <code>peticion</code>: un plazo corto en un hijo no afecta a su padre ni a las otras ramas.</p></div></section>
+<section><h2>Memoria compartida: <code>sync.Mutex</code>, <code>RWMutex</code> y <code>sync.Once</code></h2><div class="prose"><p>El capítulo 6 dio el consejo de Go: <i>no te comuniques compartiendo memoria; comparte memoria comunicándote</i>. Casi siempre es el camino. Pero a veces hay un dato que <b>tiene</b> que ser compartido, como una tabla con el último resultado de cada servicio que varias goroutines actualizan y otras leen. Ahí entra la <b>sincronización</b> (<i>synchronization</i>): las reglas para que dos goroutines no pisen el mismo dato.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en el cuaderno de cuentas de la tienda de barrio, con un solo lápiz. Si dos personas escriben a la vez en la misma línea, una borra lo de la otra. La solución: <b>el lápiz es el candado</b>. Quien lo tiene escribe; el otro espera a que lo suelte. Ese es un <b>mutex</b> (<i>mutual exclusion</i>, exclusión mutua): <code>Lock()</code> toma el lápiz, <code>Unlock()</code> lo suelta. Y si muchos solo quieren <b>leer</b> el cuaderno, no hace falta turno: pueden mirar todos a la vez, y solo se pide el lápiz para escribir. Eso es un candado de lectura y escritura.</p></div><div class="prose"><p><code>cap07-context-y-sincronizacion/tablero/main.go</code> guarda los resultados en un mapa compartido, protegido por un <code>sync.RWMutex</code> (<i>read-write mutex</i>, mutex de lectura y escritura). El mutex va <b>junto al dato que protege</b>, dentro del mismo struct:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">type Tablero struct {</span>
+<span class="ln">	mu         sync.RWMutex</span>
+<span class="ln">	resultados map[string]servicios.Resultado</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">func (t *Tablero) Guardar(r servicios.Resultado) {</span>
+<span class="ln">	t.mu.Lock()</span>
+<span class="ln">	defer t.mu.Unlock()</span>
+<span class="ln">	t.resultados[r.Servicio.Nombre] = r</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">func (t *Tablero) Consultar(nombre string) (servicios.Resultado, bool) {</span>
+<span class="ln">	t.mu.RLock()</span>
+<span class="ln">	defer t.mu.RUnlock()</span>
+<span class="ln">	r, ok := t.resultados[nombre]</span>
+<span class="ln">	return r, ok</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Hay un patrón y tres reglas. El patrón: <code>Lock()</code> seguido de <code>defer Unlock()</code>, para que el candado se suelte pase lo que pase, incluso si la función sale por un <code>return</code> anticipado o un <code>panic</code>. Las reglas: (1) el <b>valor cero</b> de un <code>Mutex</code> ya sirve, no hay que inicializarlo; (2) un mutex <b>no se copia</b> después de usarse (<code>go vet</code> lo detecta como <code>copylocks</code>), así que el struct que lo contiene se pasa por puntero; (3) la <b>sección crítica</b> (<i>critical section</i>), lo que está entre <code>Lock</code> y <code>Unlock</code>, debe ser lo más corta posible, y sin esperar a la red ni al disco: mientras un candado está tomado, todos los demás esperan.</p><p><code>RWMutex</code> distingue <code>RLock</code> (muchos a la vez) de <code>Lock</code> (uno solo, y sin lectores). Suena siempre mejor, pero no lo es: es más pesado que un <code>Mutex</code> común y solo compensa cuando hay muchas más lecturas que escrituras. Empieza con <code>sync.Mutex</code>.</p><p>El tercer actor de <code>sync</code> es <code>sync.Once</code>: ejecuta una función <b>una sola vez</b>, aunque cien goroutines la pidan a la vez, y a todas les entrega el resultado cuando termina. <code>tablero</code> lo usa para leer <code>servicios.txt</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">var cargarUnaVez sync.Once</span>
+<span class="ln"></span>
+<span class="ln">func listaDeServicios() ([]servicios.Servicio, error) {</span>
+<span class="ln">	cargarUnaVez.Do(func() {</span>
+<span class="ln">		fmt.Println("(leyendo servicios.txt: esto se imprime una sola vez)")</span>
+<span class="ln">		lista, errLista = servicios.Leer("servicios.txt")</span>
+<span class="ln">	})</span>
+<span class="ln">	return lista, errLista</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El programa pide la lista desde tres goroutines a la vez, y el aviso sale una sola vez. Con el simulador en marcha, imprime (el orden es el alfabético de los nombres):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">(leyendo servicios.txt: esto se imprime una sola vez)</span>
+<span class="ln">envios          503     204 ms</span>
+<span class="ln">inventario      200      86 ms</span>
+<span class="ln">notificaciones  200     905 ms</span>
+<span class="ln">pagos           200     255 ms</span>
+<span class="ln">pedidos         200     125 ms</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Desde Go 1.21, <code>sync.OnceValue(f)</code> empaqueta el mismo patrón: devuelve una función que calcula el valor la primera vez y lo recuerda.</p></div></section>
+<section><h2>Operaciones atómicas</h2><div class="prose"><p>Para un dato tan simple como un contador, un mutex es demasiado. El paquete <code>sync/atomic</code> ofrece <b>operaciones atómicas</b> (<i>atomic operations</i>): leer, sumar o escribir en un solo paso <b>indivisible</b>, que ninguna otra goroutine puede interrumpir a la mitad. Se usan los tipos <code>atomic.Int64</code>, <code>atomic.Bool</code> y <code>atomic.Pointer[T]</code> (desde Go 1.19):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">var contador atomic.Int64</span>
+<span class="ln">contador.Add(1)          // suma 1, sin candado</span>
+<span class="ln">total := contador.Load() // lee el valor actual</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Para qué sirve cada cosa, en una línea: el <b>canal</b> cuando un dato tiene un solo dueño; la <b>operación atómica</b> para un contador o una bandera; el <b>mutex</b> para varios campos que deben cambiar juntos o un mapa; el <b><code>Once</code></b> para algo que se inicializa una vez. Para ver la diferencia en limpio, <code>cap07-context-y-sincronizacion/contador/main.go</code> suma 1 desde 1.000 goroutines, 1.000 veces cada una: el total correcto es 1.000.000.</p></div><figure class="fig fig-esquema" id="07-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 420" style="min-width:780px" role="img" aria-label="Qué herramienta de sincronización usar. Una tabla con cuatro filas. Si una sola goroutine es dueña del dato y las demás se lo piden o se lo envían: un canal. Si es un contador o una bandera simple: una operación atómica con sync/atomic. Si son varios campos o un mapa que se escriben juntos: sync.Mutex, o sync.RWMutex cuando hay muchas más lecturas que escrituras. Si algo debe inicializarse una sola vez: sync.Once. Para esperar a que terminen varias goroutines: sync.WaitGroup. En todos los casos, el detector go test -race busca las carreras.">
+<defs>
+<marker id="f07d4-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<text x="20" y="26" class="t t-b" text-anchor="start">Elige por lo que quieres proteger</text>
+<rect x="20" y="46" width="250" height="52" rx="8" class="caja" />
+<text x="145.0" y="76.0" class="t t-s" text-anchor="middle">Un dato con un solo dueño</text>
+<path d="M270 72H310" class="ln" marker-end="url(#f07d4-a)"/>
+<rect x="312" y="46" width="200" height="52" rx="8" class="c-tra" />
+<text x="412.0" y="76.0" class="t t-s t-mono k-tra" text-anchor="middle">canal</text>
+<text x="530" y="77" class="t t-xs t-m" text-anchor="start">otras goroutines piden o envían; nadie toca el dato</text>
+<rect x="20" y="112" width="250" height="52" rx="8" class="caja" />
+<text x="145.0" y="142.0" class="t t-s" text-anchor="middle">Un contador o una bandera</text>
+<path d="M270 138H310" class="ln" marker-end="url(#f07d4-a)"/>
+<rect x="312" y="112" width="200" height="52" rx="8" class="c-red" />
+<text x="412.0" y="142.0" class="t t-s t-mono k-red" text-anchor="middle">sync/atomic</text>
+<text x="530" y="143" class="t t-xs t-m" text-anchor="start">atomic.Int64: Add, Load, Store</text>
+<rect x="20" y="178" width="250" height="52" rx="8" class="caja" />
+<text x="145.0" y="208.0" class="t t-s" text-anchor="middle">Varios campos o un mapa</text>
+<path d="M270 204H310" class="ln" marker-end="url(#f07d4-a)"/>
+<rect x="312" y="178" width="200" height="52" rx="8" class="c-fis" />
+<text x="412.0" y="208.0" class="t t-s t-mono k-fis" text-anchor="middle">sync.Mutex / RWMutex</text>
+<text x="530" y="209" class="t t-xs t-m" text-anchor="start">Lock/Unlock; RLock si casi todo son lecturas</text>
+<rect x="20" y="244" width="250" height="52" rx="8" class="caja" />
+<text x="145.0" y="274.0" class="t t-s" text-anchor="middle">Algo que se hace una sola vez</text>
+<path d="M270 270H310" class="ln" marker-end="url(#f07d4-a)"/>
+<rect x="312" y="244" width="200" height="52" rx="8" class="c-enl" />
+<text x="412.0" y="274.0" class="t t-s t-mono k-enl" text-anchor="middle">sync.Once</text>
+<text x="530" y="275" class="t t-xs t-m" text-anchor="start">Do(f): f corre una vez, aunque lo pidan muchas</text>
+<rect x="20" y="318" width="860" height="82" rx="8" class="caja" />
+<text x="450" y="340" class="t t-xs t-m" text-anchor="middle">Esperar a que terminen: sync.WaitGroup (y, desde Go 1.25, wg.Go(func() {…}))</text>
+<text x="450" y="358" class="t t-xs t-m" text-anchor="middle">Cancelar lo que ya no hace falta: context.Context</text>
+<text x="450" y="376" class="t t-xs t-m" text-anchor="middle">Comprobar que no hay carreras: go test -race ./... (necesita cgo y un compilador de C)</text>
+<text x="450" y="392" class="t t-xs t-m" text-anchor="middle">Regla de oro: no compartas memoria si puedes comunicar por un canal; si compartes, protégela.</text>
+</svg></div><figcaption><b>Elige por lo que quieres proteger.</b> Cuatro filas: un dato con un solo dueño va en un canal; un contador o una bandera, en una operación atómica (<code>atomic.Int64</code>); varios campos o un mapa, en un <code>Mutex</code> (o <code>RWMutex</code> si casi todo son lecturas); algo que se hace una sola vez, en <code>sync.Once</code>. Abajo: esperar a que terminen es <code>WaitGroup</code>, cancelar es <code>context</code>, y comprobar que no hay carreras es <code>go test -race</code>.</figcaption></figure></section>
+<section><h2>Carreras de datos y el detector <code>-race</code></h2><div class="prose"><p>El contador tiene tres versiones. La primera no protege nada:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">contador := 0</span>
+<span class="ln">// ... 1.000 goroutines, cada una: for range 1000 { contador++ }</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p><code>contador++</code> parece un solo paso, pero son tres: <b>leer</b> el valor, <b>sumarle 1</b> y <b>escribir</b> el resultado. Si dos goroutines hacen esos tres pasos entrecruzados, las dos leen el mismo valor, las dos suman 1 y las dos escriben el mismo resultado: se hicieron dos sumas y el contador subió una vez. Eso es una <b>carrera de datos</b> (<i>data race</i>): dos goroutines acceden a la misma variable al mismo tiempo y al menos una escribe. El resultado deja de ser predecible. Estas son tres corridas de <code>sin</code>, una de <code>mutex</code> y una de <code>atomico</code> (en una máquina de 8 núcleos):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">sin      esperado 1000000, obtenido 678847 (faltan 321153)</span>
+<span class="ln">sin      esperado 1000000, obtenido 585066 (faltan 414934)</span>
+<span class="ln">sin      esperado 1000000, obtenido 564991 (faltan 435009)</span>
+<span class="ln">mutex    esperado 1000000, obtenido 1000000 (faltan 0)</span>
+<span class="ln">atomico  esperado 1000000, obtenido 1000000 (faltan 0)</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La versión sin protección se pierde de un tercio a casi la mitad de las sumas, y <b>cambia en cada corrida</b>: la señal clásica de una carrera. Los números exactos de ti serán otros. Las otras dos dan siempre 1.000.000.</p></div><figure class="fig fig-flujo" id="07-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 470" style="min-width:740px" role="img" aria-label="Una carrera de datos paso a paso. El contador vale 0 y dos goroutines, A y B, ejecutan contador++, que son tres pasos: leer, sumar y escribir. Arriba, sin protección: A lee 0, B lee 0, A escribe 1 y B escribe 1; se hicieron dos sumas y el contador quedó en 1: se perdió una. Abajo, con un mutex: A toma el candado, hace sus tres pasos y lo suelta; solo entonces B toma el candado, lee 1 y escribe 2. El resultado es 2.">
+<defs>
+<marker id="f07d5-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<text x="20" y="26" class="t t-b" text-anchor="start">Sin protección: los pasos de A y de B se intercalan</text>
+<text x="20" y="92" class="t t-s t-mono" text-anchor="start">goroutine A</text>
+<text x="20" y="152" class="t t-s t-mono" text-anchor="start">goroutine B</text>
+<rect x="180" y="70" width="140" height="34" rx="6" class="c-red" />
+<text x="250" y="91" class="t t-s t-mono k-red" text-anchor="middle">lee 0</text>
+<rect x="330" y="130" width="140" height="34" rx="6" class="c-fis" />
+<text x="400" y="151" class="t t-s t-mono k-fis" text-anchor="middle">lee 0</text>
+<rect x="480" y="70" width="140" height="34" rx="6" class="c-red" />
+<text x="550" y="91" class="t t-s t-mono k-red" text-anchor="middle">escribe 1</text>
+<rect x="630" y="130" width="140" height="34" rx="6" class="c-fis" />
+<text x="700" y="151" class="t t-s t-mono k-fis" text-anchor="middle">escribe 1</text>
+<text x="250" y="66" class="t t-s" text-anchor="middle">①</text>
+<text x="400" y="126" class="t t-s" text-anchor="middle">②</text>
+<text x="550" y="66" class="t t-s" text-anchor="middle">③</text>
+<text x="700" y="126" class="t t-s" text-anchor="middle">④</text>
+<rect x="20" y="188" width="860" height="40" rx="8" class="caja" />
+<text x="450" y="206" class="t t-mono" text-anchor="middle">contador en memoria:  0  →  0  →  1  →  1</text>
+<text x="450" y="221" class="t t-xs k-warm" text-anchor="middle">Dos sumas, un solo +1: B escribió su 1 encima del de A. La suma de B se perdió.</text>
+<text x="20" y="268" class="t t-b" text-anchor="start">Con mutex: B espera a que A suelte el candado</text>
+<text x="20" y="314" class="t t-s t-mono" text-anchor="start">goroutine A</text>
+<text x="20" y="374" class="t t-s t-mono" text-anchor="start">goroutine B</text>
+<rect x="180" y="292" width="460" height="34" rx="6" class="c-red" />
+<text x="410" y="313" class="t t-s t-mono k-red" text-anchor="middle">Lock · lee 0 · escribe 1 · Unlock</text>
+<rect x="180" y="352" width="460" height="34" rx="6" class="caja" stroke-dasharray="5 4"/>
+<text x="410" y="373" class="t t-s t-m" text-anchor="middle">espera el candado…</text>
+<rect x="645" y="352" width="215" height="34" rx="6" class="c-fis" />
+<text x="752" y="373" class="t t-s t-mono k-fis" text-anchor="middle">Lock · lee 1 · escribe 2</text>
+<rect x="20" y="412" width="860" height="40" rx="8" class="caja" />
+<text x="450" y="430" class="t t-mono" text-anchor="middle">contador en memoria:  0  →  1  →  2</text>
+<text x="450" y="445" class="t t-xs t-m" text-anchor="middle">Una sola goroutine dentro de la sección crítica a la vez: las dos sumas cuentan.</text>
+</svg></div><figcaption><b>Una carrera de datos paso a paso.</b> El contador vale 0 y dos goroutines, A y B, ejecutan <code>contador++</code>, que son tres pasos: leer, sumar y escribir. Arriba, sin protección: A lee 0, B lee 0, A escribe 1 y B escribe 1; se hicieron dos sumas y el contador quedó en 1. Abajo, con un mutex: A toma el candado, hace sus tres pasos y lo suelta; solo entonces B toma el candado, lee 1 y escribe 2. El resultado es 2.</figcaption></figure><div class="prose"><p>Una carrera es traicionera porque a veces no se nota: con pocas goroutines o poca carga puede dar el resultado correcto mil veces y fallar la mil uno. Por eso Go trae un detector. La bandera <code>-race</code> compila el programa con instrumentación que vigila cada acceso a memoria, y cuando dos goroutines chocan sin sincronización, imprime un informe con la pila de cada una:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">WARNING: DATA RACE</span>
+<span class="ln">Read by goroutine 8:</span>
+<span class="ln">  main.sumarSin.func1()</span>
+<span class="ln">      …/contador/main.go:28 +0x…</span>
+<span class="ln">Previous write by goroutine 7:</span>
+<span class="ln">  main.sumarSin.func1()</span>
+<span class="ln">      …/contador/main.go:28 +0x…</span>
+<span class="ln">Goroutine 8 (running) created at:</span>
+<span class="ln">  main.sumarSin()</span>
+<span class="ln">      …</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El formato es el que documenta go.dev; aquí va abreviado, y los números y las direcciones varían. Lo que importa es leerlo: dice <b>qué línea leyó, qué línea escribió antes, y dónde se creó cada goroutine</b>. Hay tres cosas que saber de <code>-race</code>:</p><ul><li><b>Pide cgo y un compilador de C.</b> <i>cgo</i> es el mecanismo de Go para llamar código C. Go lo activa solo si encuentra un compilador de C en el sistema; si no, hay que instalar uno y poner <code>CGO_ENABLED=1</code> a mano. En Linux y macOS suele bastar con las herramientas de desarrollo instaladas. En Windows pide un <code>gcc</code> (por ejemplo, el de MSYS2, <i>Minimal SYStem 2</i>, un entorno de herramientas de Unix para Windows) y la variable <code>CGO_ENABLED=1</code>.</li><li><b>Solo ve las carreras que ocurren en esa corrida.</b> Si el código no ejecuta el camino con la carrera, no la ve: por eso se usa sobre las pruebas (<code>go test -race ./...</code>), que recorren más caminos.</li><li><b>Es lento y gasta memoria</b>: según la documentación, en un programa típico la memoria sube de 5 a 10 veces y el tiempo de 2 a 20 veces. Se usa en pruebas y en integración continua (<i>continuous integration</i>, CI: el servidor que corre las pruebas en cada cambio), no en producción.</li></ul></div><div class="lab" id="07-lab-3"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Una carrera de datos en cámara lenta: dos goroutines suman al mismo contador</h3></div><p class="hint">Dos goroutines, A y B, suman 2 veces cada una al mismo contador: el resultado correcto es 4. Cada suma son tres pasos (leer, sumar, escribir). Tú decides quién avanza: pulsa «Avanza A» o «Avanza B», o deja que el azar elija. Primero con «sin protección»: busca el orden en que las dos leen el mismo valor y comprueba que el total queda corto. Después cambia a «con mutex»: el candado impide que B lea mientras A está en el medio de sus tres pasos. Y con «atómico» la suma es un solo paso, así que no hay nada en medio donde colarse. El botón «1.000 corridas al azar» cuenta cuántas veces sale 4 en cada modo. Es una simulación de los pasos; no mide un programa real.</p><style>
+[id="07-lab-3"] .g7l3-rot{font:700 .7rem var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:4px}
+[id="07-lab-3"] .g7l3-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.8fr) minmax(0,1fr);gap:10px;align-items:start}
+@media (max-width:640px){[id="07-lab-3"] .g7l3-grid{grid-template-columns:minmax(0,1fr)}}
+[id="07-lab-3"] .g7l3-caja{border:1.5px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--card);min-width:0}
+[id="07-lab-3"] .g7l3-caja b{display:block;font:700 .72rem var(--f-display);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+[id="07-lab-3"] .g7l3-pasos{list-style:none;margin:0;padding:0;display:grid;gap:3px}
+[id="07-lab-3"] .g7l3-pasos li{font:500 .76rem/1.4 var(--f-mono);font-variant-ligatures:none;border:1px solid var(--line);border-radius:6px;padding:3px 7px;background:var(--paper);color:var(--muted)}
+[id="07-lab-3"] .g7l3-pasos li.g7l3-hecho{color:var(--ink);background:var(--good-soft);border-color:var(--good)}
+[id="07-lab-3"] .g7l3-pasos li.g7l3-sig{color:var(--ink);background:var(--accent-soft);border-color:var(--accent);font-weight:700}
+[id="07-lab-3"] .g7l3-pasos li.g7l3-bloq{color:var(--ink);background:var(--warm-soft);border-color:var(--warm);font-weight:700}
+[id="07-lab-3"] .g7l3-reg{font:600 .8rem var(--f-mono);margin-top:6px;color:var(--ink)}
+[id="07-lab-3"] .g7l3-mem{font:700 2.2rem var(--f-mono);text-align:center;margin:2px 0;color:var(--accent)}
+[id="07-lab-3"] .g7l3-mem small{display:block;font:500 .72rem var(--f-display);color:var(--muted)}
+[id="07-lab-3"] .g7l3-candado{font:600 .8rem var(--f-mono);text-align:center;color:var(--muted)}
+[id="07-lab-3"] .opciones{grid-template-columns:1fr}
+[id="07-lab-3"] .readout.texto{display:block;line-height:1.55}
+</style>
+<div class="opciones">
+  <label>Cómo se suma
+    <select id="g7l3-modo" aria-label="Cómo se protege el contador">
+      <option value="sin">Sin protección: contador++</option>
+      <option value="mutex">Con mutex: Lock y Unlock</option>
+      <option value="atomico">Atómico: contador.Add(1)</option>
+    </select></label>
+</div>
+<div class="btns">
+  <button type="button" id="g7l3-a">Avanza A</button>
+  <button type="button" id="g7l3-b">Avanza B</button>
+  <button type="button" id="g7l3-azar">Un paso al azar</button>
+  <button type="button" id="g7l3-alt">Alternar A y B hasta el final</button>
+  <button type="button" id="g7l3-rein">Reiniciar</button>
+  <button type="button" id="g7l3-mil">1.000 corridas al azar</button>
+</div>
+<div class="g7l3-grid">
+  <div class="g7l3-caja"><b>Goroutine A</b><ol class="g7l3-pasos" id="g7l3-pa" aria-label="Pasos de A"></ol><div class="g7l3-reg" id="g7l3-ra"></div></div>
+  <div class="g7l3-caja"><b>Memoria compartida</b><div class="g7l3-mem" id="g7l3-mem">0<small>contador</small></div><div class="g7l3-candado" id="g7l3-cand"></div></div>
+  <div class="g7l3-caja"><b>Goroutine B</b><ol class="g7l3-pasos" id="g7l3-pb" aria-label="Pasos de B"></ol><div class="g7l3-reg" id="g7l3-rb"></div></div>
+</div>
+<div class="readout texto" aria-live="polite"><span id="g7l3-out"></span></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Provoca una carrera y mírala con <code>-race</code></h3></div><p>Vas a correr el contador tres veces sin protección, con mutex y con operaciones atómicas, y después con el detector de carreras. Desde la carpeta <code>verificador-go</code> (no necesita el simulador):</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go run ./cap07-context-y-sincronizacion/contador sin</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap07-context-y-sincronizacion/contador sin</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap07-context-y-sincronizacion/contador mutex</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap07-context-y-sincronizacion/contador atomico</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre <code>sin</code> varias veces y anota los resultados. ¿Alguna vez llega a 1.000.000?</span></li><li><span>Corre <code>mutex</code> y <code>atomico</code> varias veces.</span></li><li><span>Ahora con el detector. Necesitas cgo (el mecanismo de Go para llamar código C, que Go activa solo si encuentra un compilador de C; si no, <code>CGO_ENABLED=1</code> a mano) y un compilador de C: en Linux, <code>gcc</code> (suele venir con las herramientas de desarrollo); en macOS, las herramientas de línea de comandos de Xcode (<code>xcode-select --install</code>); en Windows, un <code>gcc</code> como el de MSYS2 y <code>CGO_ENABLED=1</code>.</span></li></ol><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>$env:CGO_ENABLED = "1"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run -race ./cap07-context-y-sincronizacion/contador sin</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run -race ./cap07-context-y-sincronizacion/contador mutex</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>go run -race ./cap07-context-y-sincronizacion/contador sin</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run -race ./cap07-context-y-sincronizacion/contador mutex</code><button type="button" class="copiar">Copiar</button></div></div></div><p><b>Qué observar:</b> <code>sin</code> da un número distinto y menor que 1.000.000 en cada corrida; <code>mutex</code> y <code>atomico</code> dan siempre 1.000.000. Con <code>-race</code>, la versión <code>sin</code> imprime uno o varios informes <code>WARNING: DATA RACE</code> que señalan la línea <code>contador++</code>, y el programa termina con código de salida 66, el que usa el detector; la versión <code>mutex</code> no imprime ningún informe. Si <code>-race</code> falla con un error sobre cgo o <code>gcc</code>, es porque falta el compilador de C: no es un error de tu código.</p></div></section>
+<section><h2><code>errgroup</code>: un grupo de tareas que se cancela si una falla</h2><div class="prose"><p>El verificador puede aún mejorar. Si <code>envios</code> ya respondió con un 503, a veces conviene <b>dejar de esperar al resto</b>: el problema ya se encontró. Combinar <code>WaitGroup</code> con un contexto que se cancela al primer fallo es un patrón tan común que existe una biblioteca para él: <code>errgroup</code>, del módulo <code>golang.org/x/sync</code>. Es una biblioteca mantenida por el propio equipo de Go, pero <b>no es parte de la biblioteca estándar</b> ni está en este proyecto, así que aquí va como fragmento:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">g, ctx := errgroup.WithContext(ctx)</span>
+<span class="ln">for _, s := range lista {</span>
+<span class="ln">	g.Go(func() error {</span>
+<span class="ln">		r := servicios.Verificar(ctx, http.DefaultClient, s)</span>
+<span class="ln">		if !r.OK() {</span>
+<span class="ln">			return fmt.Errorf("%s: %v", s.Nombre, r)</span>
+<span class="ln">		}</span>
+<span class="ln">		return nil</span>
+<span class="ln">	})</span>
+<span class="ln">}</span>
+<span class="ln">err := g.Wait() // el primer error que devolvió alguna tarea</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p><code>errgroup.WithContext</code> devuelve un grupo y un contexto derivado, que <b>se cancela la primera vez que una tarea devuelve un error</b> (o cuando <code>Wait</code> retorna). <code>g.Wait()</code> espera a todas y devuelve ese primer error. Y <code>g.SetLimit(n)</code> limita cuántas corren a la vez, el <i>worker pool</i> del capítulo 6 sin escribir el canal. Se instala con <code>go get golang.org/x/sync</code>, algo que veremos en el <a href="https://aaramirez.github.io/go/09-herramientas.html" target="_blank" rel="noopener">capítulo 9</a>.</p><p>La biblioteca no hace magia: lo mismo se arma con lo que ya conoces. <code>cap07-context-y-sincronizacion/primerafalla/main.go</code> usa <code>sync.WaitGroup.Go</code> y <code>context.WithCancelCause</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">ctx, cancelar := context.WithCancelCause(context.Background())</span>
+<span class="ln">defer cancelar(nil)</span>
+<span class="ln">// ...</span>
+<span class="ln">espera.Go(func() {</span>
+<span class="ln">	r := servicios.Verificar(ctx, http.DefaultClient, s)</span>
+<span class="ln">	resultados[i] = r</span>
+<span class="ln">	if !r.OK() &amp;&amp; r.Err == nil { // respondió, pero no con 200: es una falla de verdad</span>
+<span class="ln">		cancelar(fmt.Errorf("%s respondió %d", s.Nombre, r.Estado))</span>
+<span class="ln">	}</span>
+<span class="ln">})</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Cuando <code>envios</code> responde 503, llama a <code>cancelar</code> con la causa. Las tareas que seguían esperando (<code>pagos</code> y <code>notificaciones</code>) reciben el aviso y salen, en lugar de esperar los 250 y 900 ms que les faltaban:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">pedidos         200     125 ms</span>
+<span class="ln">pagos           error   205 ms  Get "http://127.0.0.1:8201/salud/lista": envios respondió 503</span>
+<span class="ln">inventario      200      85 ms</span>
+<span class="ln">envios          503     205 ms</span>
+<span class="ln">notificaciones  error   205 ms  Get "http://127.0.0.1:8204/salud/lista": envios respondió 503</span>
+<span class="ln">total 205 ms; causa de la cancelación: envios respondió 503</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El total pasa de unos 900 a unos 205 ms. Fíjate en dos cosas. La causa de la cancelación llegó hasta el mensaje de error de las tareas canceladas. Y <code>inventario</code> y <code>pedidos</code>, que ya habían terminado, conservan su resultado. La elección entre «esperar a todos» o «cancelar al primer fallo» es del programa: para un tablero que muestra el estado de los cinco servicios hay que esperar a todos; para un paso previo a un despliegue (si falla uno, no sigas), el primer fallo basta.</p></div><figure class="fig fig-flujo" id="07-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 380" style="min-width:740px" role="img" aria-label="Un grupo de tareas que se cancela si una falla, en milisegundos. Cinco servicios se revisan a la vez con un contexto compartido. Inventario responde 200 a los 80 ms y pedidos a los 120 ms. Envios responde 503 a los 200 ms: esa falla llama a cancelar con su causa. Pagos, que tardaría 250 ms, y notificaciones, que tardaría 900 ms, se interrumpen a los 200 ms con el error del contexto. El grupo termina a los unos 205 ms en vez de esperar 900 ms.">
+<defs>
+<marker id="f07d6-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<text x="20" y="26" class="t t-b" text-anchor="start">primerafalla: el 503 de envios cancela a las tareas que seguían esperando</text>
+<text x="20" y="67" class="t t-s t-mono" text-anchor="start">pedidos</text>
+<rect x="150" y="50" width="96.0" height="26" rx="6" class="c-fis" />
+<text x="254.0" y="68" class="t t-xs t-m" text-anchor="start">200</text>
+<text x="20" y="105" class="t t-s t-mono" text-anchor="start">pagos</text>
+<rect x="150" y="88" width="164.0" height="26" rx="6" class="c-fis" />
+<rect x="314.0" y="88" width="36.0" height="26" rx="6" class="caja" stroke-dasharray="5 4"/>
+<text x="322.0" y="106" class="t t-xs k-warm" text-anchor="start">cancelada: ni la espera ni la respuesta</text>
+<text x="20" y="143" class="t t-s t-mono" text-anchor="start">inventario</text>
+<rect x="150" y="126" width="64.0" height="26" rx="6" class="c-fis" />
+<text x="222.0" y="144" class="t t-xs t-m" text-anchor="start">200</text>
+<text x="20" y="181" class="t t-s t-mono" text-anchor="start">envios</text>
+<rect x="150" y="164" width="164.0" height="26" rx="6" class="c-red" />
+<text x="322.0" y="182" class="t t-xs t-m" text-anchor="start">503 · unos 205 ms</text>
+<text x="20" y="219" class="t t-s t-mono" text-anchor="start">notificaciones</text>
+<rect x="150" y="202" width="164.0" height="26" rx="6" class="c-fis" />
+<rect x="314.0" y="202" width="556.0" height="26" rx="6" class="caja" stroke-dasharray="5 4"/>
+<text x="322.0" y="220" class="t t-xs k-warm" text-anchor="start">cancelada: ni la espera ni la respuesta</text>
+<path d="M314.0 42V252" class="ln s-warm"/>
+<path d="M150 268H870.0" class="ln"/>
+<path d="M150.0 263V273" class="ln"/>
+<text x="150.0" y="287" class="t t-xs t-m" text-anchor="middle">0 ms</text>
+<path d="M230.0 263V273" class="ln"/>
+<text x="230.0" y="287" class="t t-xs t-m" text-anchor="middle">100</text>
+<path d="M310.0 263V273" class="ln"/>
+<text x="310.0" y="287" class="t t-xs t-m" text-anchor="middle">200</text>
+<path d="M390.0 263V273" class="ln"/>
+<text x="390.0" y="287" class="t t-xs t-m" text-anchor="middle">300</text>
+<path d="M470.0 263V273" class="ln"/>
+<text x="470.0" y="287" class="t t-xs t-m" text-anchor="middle">400</text>
+<path d="M550.0 263V273" class="ln"/>
+<text x="550.0" y="287" class="t t-xs t-m" text-anchor="middle">500</text>
+<path d="M630.0 263V273" class="ln"/>
+<text x="630.0" y="287" class="t t-xs t-m" text-anchor="middle">600</text>
+<path d="M710.0 263V273" class="ln"/>
+<text x="710.0" y="287" class="t t-xs t-m" text-anchor="middle">700</text>
+<path d="M790.0 263V273" class="ln"/>
+<text x="790.0" y="287" class="t t-xs t-m" text-anchor="middle">800</text>
+<path d="M870.0 263V273" class="ln"/>
+<text x="870.0" y="287" class="t t-xs t-m" text-anchor="middle">900 ms</text>
+<rect x="20" y="300" width="860" height="60" rx="8" class="caja" />
+<text x="450" y="320" class="t t-xs t-mono" text-anchor="middle">cancelar(fmt.Errorf("%s respondió %d", …)) → context.Cause(ctx) = «envios respondió 503»</text>
+<text x="450" y="338" class="t t-xs t-m" text-anchor="middle">Con golang.org/x/sync/errgroup es g.Go(func() error {…}) y g.Wait(); este proyecto solo usa la biblioteca estándar,</text>
+<text x="450" y="352" class="t t-xs t-m" text-anchor="middle">así que arma lo mismo con sync.WaitGroup.Go y context.WithCancelCause.</text>
+</svg></div><figcaption><b>Un grupo de tareas que se cancela si una falla, en milisegundos.</b> Cinco servicios se revisan a la vez con un contexto compartido. Inventario responde 200 a los 80 ms y pedidos a los 120. Envios responde 503 a los 200 ms y su falla llama a <code>cancelar</code> con la causa. Pagos y notificaciones, que tardarían 250 y 900 ms, se interrumpen a los 200 ms con el error del contexto. El grupo termina en unos 205 ms en lugar de esperar 900.</figcaption></figure><div class="ml"><b>En la práctica</b><p>En un servidor HTTP (<i>HyperText Transfer Protocol</i>, el protocolo de la web) de Go cada petición trae su contexto (<code>r.Context()</code>), y el paquete lo cancela solo cuando el cliente cierra la conexión: un servicio bien escrito pasa ese contexto a la base de datos (<code>db.QueryContext(ctx, …)</code>) y a las llamadas a otros servicios, y así, cuando el usuario se va, todo el trabajo que se había encadenado se detiene. Es el patrón de este capítulo en producción: el simulador del proyecto lo hace, y el capítulo 10 lo hace en el servicio completo. La regla del equipo se vuelve una frase fácil de revisar en una revisión de código: «toda función que hace entrada y salida recibe <code>ctx</code> como primer parámetro». Cuando falta, el síntoma es el de la primera sección: goroutines y conexiones que se acumulan sin error, hasta que el servicio se queda sin memoria.</p></div></section>
+<section><h2>Lo que te llevas</h2><div class="prose"><p><b>Toda operación que puede tardar recibe un <code>context</code> y respeta su cancelación.</b> El problema era que el verificador de Gonzalo esperaba al servicio más lento y que las goroutines que ya no hacían falta no se enteraban. La respuesta es <code>context.Context</code>: un valor que nace en la raíz del programa (<code>Background</code>), se deriva en un árbol (<code>WithCancel</code>, <code>WithTimeout</code>, <code>WithValue</code>) y baja como <b>primer parámetro</b> por toda la cadena de llamadas hasta la petición de red. Cancelar un nodo cancela a sus descendientes; <code>ctx.Done()</code> es el canal que cada goroutine mira en su <code>select</code>; <code>ctx.Err()</code> y <code>context.Cause</code> dicen por qué. Sin esa salida, una goroutine bloqueada es una <b>fuga</b>, que se detecta con <code>runtime.NumGoroutine</code>, los perfiles de <code>pprof</code> (incluido <code>goroutineleak</code> desde Go 1.27) y las pruebas. Y cuando hay memoria compartida de verdad, se protege con un <code>sync.Mutex</code> (o <code>RWMutex</code>), una operación <b>atómica</b> para un contador, <code>sync.Once</code> para lo que se hace una vez, y se comprueba con <code>go test -race</code>. Un grupo que se cancela al primer error (<code>errgroup</code>) es la unión de las dos mitades. En el siguiente capítulo, <a href="https://aaramirez.github.io/go/08-pruebas-y-benchmarks.html" target="_blank" rel="noopener">Pruebas, benchmarks y perfiles</a>, el verificador se prueba con un doble de prueba y un reloj falso (<code>testing/synctest</code>), para comprobar plazos como estos sin esperar de verdad.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué es una fuga de goroutines y por qué no da ningún error?</summary><p>Una goroutine que queda bloqueada para siempre, sin que nadie la espere ni pueda despertarla (por ejemplo, enviando a un canal que nadie va a leer). No falla nada: solo sube el número de goroutines y el consumo de memoria hasta que el programa se queda sin recursos.</p></details><details><summary>¿Qué ve una goroutine de un <code>context.Context</code> y qué hace con <code>ctx.Done()</code>?</summary><p>Ve un canal, <code>ctx.Done()</code>, que se cierra cuando el contexto se cancela o vence su plazo; la goroutine lo mira dentro de un <code>select</code> junto a su trabajo y se va si se cierra. <code>ctx.Err()</code> dice por qué: <code>context.Canceled</code> o <code>context.DeadlineExceeded</code>.</p></details><details><summary>¿Por qué se llama siempre a <code>cancelar</code>, aunque el plazo ya haya vencido?</summary><p>Porque libera los temporizadores y las referencias que el contexto reservó. <code>go vet</code> avisa si se olvida; la forma habitual es <code>defer cancelar()</code> justo después de crear el contexto.</p></details><details><summary>En el árbol de contextos, ¿qué pasa al cancelar <code>revision</code>, el nodo con plazo de 500 ms que está dentro de <code>peticion</code>?</summary><p>Se cancelan <code>revision</code> y todos sus descendientes (pedidos, notificaciones e inventario), pero no <code>peticion</code> (su padre), ni <code>pagos</code> (otra rama de <code>peticion</code>), ni <code>aparte</code>.</p></details><details><summary>¿Por qué <code>contador++</code> desde varias goroutines da un resultado distinto cada vez?</summary><p>Porque son tres pasos (leer, sumar, escribir) y otra goroutine puede colarse entre ellos: dos leen el mismo valor y una escritura pisa a la otra. Es una carrera de datos.</p></details><details><summary>¿Cuándo basta una operación atómica y cuándo hace falta un mutex?</summary><p>La atómica sirve para una sola variable simple (un contador, una bandera). Si varios campos deben cambiar juntos, o es un mapa, hace falta un mutex que proteja toda la sección.</p></details><details><summary>¿Qué detecta <code>-race</code> y qué no?</summary><p>Detecta carreras de datos que ocurren de verdad durante esa ejecución, con la pila de cada acceso; no ve las que el programa no llegó a ejecutar. Necesita cgo y un compilador de C, y vuelve el programa varias veces más lento.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué problema resuelve <code>context.WithoutCancel</code> y en qué casos un trabajo debe seguir aunque la petición se cancele?<small>Pista: busca «context.WithoutCancel Go».</small></li><li>¿Qué diferencia hay entre <code>context.WithTimeout</code> y <code>context.WithTimeoutCause</code>, y para qué sirve poner una causa?<small>Pista: busca «context.WithTimeoutCause».</small></li><li>¿Qué es el modelo de memoria de Go y qué significa que un evento «ocurre antes» (<i>happens-before</i>) que otro?<small>Pista: busca «The Go Memory Model happens before».</small></li><li>¿Qué hace <code>sync.Cond</code> y cuándo se prefiere a un canal?<small>Pista: busca «sync.Cond Wait Signal Broadcast».</small></li><li>¿Qué es <code>sync.Map</code>, en qué casos conviene más que un mapa con <code>Mutex</code> y por qué no es un reemplazo general?<small>Pista: lee la documentación de <code>sync.Map</code> en pkg.go.dev.</small></li><li>¿Qué hace <code>context.AfterFunc</code> y qué problema resuelve frente a lanzar una goroutine que espere a <code>ctx.Done()</code>?<small>Pista: lee <code>AfterFunc</code> en la documentación del paquete <code>context</code>.</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://go.dev/blog/context" target="_blank" rel="noopener">Go Concurrency Patterns: Context <small>el artículo del blog de Go (2014) que presenta <code>context</code>, con un ejemplo completo de cancelación, en inglés</small></a><a class="vid" href="https://go.dev/blog/context-and-structs" target="_blank" rel="noopener">Contexts and structs <small>por qué el contexto se pasa como parámetro y no se guarda en un struct, en inglés</small></a><a class="vid" href="https://go.dev/doc/articles/race_detector" target="_blank" rel="noopener">Data Race Detector <small>la guía oficial de <code>-race</code>: formato del informe, requisitos y costo, en inglés</small></a><a class="vid" href="https://go.dev/ref/mem" target="_blank" rel="noopener">The Go Memory Model <small>la especificación de cuándo una goroutine ve lo que escribió otra, en inglés</small></a><a class="vid" href="https://pkg.go.dev/context" target="_blank" rel="noopener">Package context <small>la documentación del paquete, con todas las funciones de derivación</small></a><a class="vid" href="https://pkg.go.dev/golang.org/x/sync/errgroup" target="_blank" rel="noopener">Package errgroup <small>la biblioteca para grupos de tareas que se cancelan, en inglés</small></a><a class="vid" href="https://go.dev/doc/go1.27" target="_blank" rel="noopener">Notas de Go 1.27 <small>incluye el perfil <code>goroutineleak</code>, ya general, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="07-lab-1"]');
+  const $=s=>raiz.querySelector(s);
+  const NS='http://www.w3.org/2000/svg';
+  const MAX=1000;
+  // Nodos de contexto y goroutines. Los plazos y trabajos son los del verificador (unos ms).
+  // tipo 'ctx': un contexto; tipo 'g': una goroutine que cuelga de un contexto (trabajo en ms; estado: 200 o 503).
+  const N=[
+    {id:'raiz',t:'ctx',txt:'Background',sub:'raíz',p:null,x:6,y:176,w:100,h:54,cancelable:false},
+    {id:'peticion',t:'ctx',txt:'peticion',sub:'WithCancel',p:'raiz',x:126,y:96,w:100,h:54,cancelable:true},
+    {id:'aparte',t:'ctx',txt:'aparte',sub:'WithCancel',p:'raiz',x:126,y:300,w:100,h:54,cancelable:true},
+    {id:'revision',t:'ctx',txt:'revision',sub:'WithTimeout 500 ms',p:'peticion',plazo:500,x:246,y:30,w:140,h:54,cancelable:true},
+    {id:'inventario',t:'ctx',txt:'inventario',sub:'WithTimeout 50 ms',p:'revision',plazo:50,x:406,y:112,w:140,h:54,cancelable:true},
+    {id:'g-pedidos',t:'g',txt:'pedidos',p:'revision',trabajo:120,estado:200,x:406,y:6,w:140,h:42},
+    {id:'g-notif',t:'g',txt:'notificaciones',p:'revision',trabajo:900,estado:200,x:406,y:58,w:140,h:42},
+    {id:'g-inventario',t:'g',txt:'inventario',p:'inventario',trabajo:80,estado:200,x:572,y:118,w:140,h:42},
+    {id:'g-pagos',t:'g',txt:'pagos',p:'peticion',trabajo:250,estado:200,x:246,y:210,w:140,h:42},
+    {id:'g-envios',t:'g',txt:'envios',p:'aparte',trabajo:200,estado:503,x:246,y:306,w:140,h:42}
+  ];
+  const por={};N.forEach(n=>por[n.id]=n);
+  let t=0,corriendo=false,ultimo=0,acum=0,cancelaciones={},sel='peticion',eventos=[];
+  const sel_=$('#g7l1-nodo');
+  N.filter(n=>n.cancelable).forEach(n=>{const o=document.createElement('option');o.value=n.id;o.textContent=n.txt+' ('+n.sub+')';sel_.appendChild(o);});
+  sel_.value=sel;
+  // Cuándo termina un contexto: el menor entre su plazo, su cancelación manual y lo que ya le pasó a su padre.
+  function fin(id){
+    const n=por[id];
+    let r={ms:Infinity,causa:null};
+    if(n.p){const f=fin(n.p);if(f.ms<r.ms)r=f;}
+    if(n.plazo!==undefined&&n.plazo<r.ms)r={ms:n.plazo,causa:'plazo'};
+    if(cancelaciones[id]!==undefined&&cancelaciones[id]<r.ms)r={ms:cancelaciones[id],causa:'cancelado'};
+    return r;
+  }
+  function ctxDe(n){return n.t==='ctx'?n.id:n.p;}
+  function estado(n){
+    // devuelve {txt, clase}
+    if(n.t==='ctx'){
+      const f=fin(n.id);
+      if(f.ms<=t&&f.ms!==Infinity)return {txt:f.causa==='plazo'?'deadline exceeded':'canceled',cls:'x',f:f};
+      return {txt:'vivo',cls:'v'};
+    }
+    const f=fin(ctxDe(n));
+    const fin_=Math.min(n.trabajo,f.ms);
+    if(t<fin_)return {txt:'trabajando…',cls:'w'};
+    if(n.trabajo<=f.ms)return {txt:'terminó: '+n.estado,cls:'ok',f:f};
+    return {txt:'detenida a los '+f.ms+' ms',cls:'x',f:f};
+  }
+  function color(cls){
+    if(cls==='x')return {f:'var(--warm-soft)',s:'var(--warm)'};
+    if(cls==='ok')return {f:'var(--good-soft)',s:'var(--good)'};
+    if(cls==='w')return {f:'var(--paper)',s:'var(--accent)'};
+    return {f:'var(--accent-soft)',s:'var(--accent)'};
+  }
+  function el(tag,attrs,txt){const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(txt!==undefined)e.textContent=txt;return e;}
+  function pintar(){
+    const svg=$('#g7l1-svg');svg.textContent='';
+    N.forEach(n=>{if(!n.p)return;const p=por[n.p];
+      const x1=p.x+p.w,y1=p.y+p.h/2,x2=n.x,y2=n.y+n.h/2;
+      const c=estado(n).cls==='x'?'var(--warm)':'var(--line)';
+      svg.appendChild(el('path',{d:'M'+x1+' '+y1+'C'+(x1+14)+' '+y1+' '+(x2-14)+' '+y2+' '+x2+' '+y2,fill:'none',stroke:c,'stroke-width':'2'}));
+    });
+    N.forEach(n=>{
+      const e=estado(n),c=color(e.cls);
+      const g=el('g',{class:'g7l1-nodo'+(n.id===sel?' g7l1-sel':'')});
+      if(n.cancelable){g.setAttribute('tabindex','0');g.setAttribute('role','button');g.setAttribute('aria-label','Elegir el nodo '+n.txt);
+        g.addEventListener('click',()=>{sel=n.id;sel_.value=n.id;pintar();});
+        g.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();sel=n.id;sel_.value=n.id;pintar();}});}
+      g.appendChild(el('rect',{x:n.x,y:n.y,width:n.w,height:n.h,rx:n.t==='g'?4:12,fill:c.f,stroke:n.id===sel?'var(--accent)':c.s,'stroke-width':n.id===sel?3:1.6}));
+      g.appendChild(el('text',{x:n.x+n.w/2,y:n.y+(n.t==='g'?16:17),'text-anchor':'middle','font-size':'12','font-weight':'700'},(n.t==='g'?'go ':'')+n.txt));
+      g.appendChild(el('text',{x:n.x+n.w/2,y:n.y+(n.t==='g'?31:31),'text-anchor':'middle','font-size':'10.5'},n.t==='g'?e.txt:n.sub));
+      if(n.t==='ctx')g.appendChild(el('text',{x:n.x+n.w/2,y:n.y+45,'text-anchor':'middle','font-size':'10.5','font-weight':'700'},n.id==='raiz'?'sin plazo':e.txt));
+      svg.appendChild(g);
+    });
+    const hojas=N.filter(n=>n.t==='g').map(estado);
+    $('#g7l1-reloj').textContent='Reloj: '+t+' ms de '+MAX+' ms';
+    const det=hojas.filter(h=>h.cls==='x').length,term=hojas.filter(h=>h.cls==='ok').length,trab=hojas.filter(h=>h.cls==='w').length;
+    let msg='t = '+t+' ms: '+trab+' goroutines trabajando, '+term+' terminaron su trabajo y '+det+' se detuvieron por el contexto.';
+    if(eventos.length)msg+=' '+eventos.join(' ');
+    else msg+=' Elige un nodo y pulsa «Cancelar este nodo», o deja correr el reloj para ver los plazos.';
+    $('#g7l1-out').textContent=msg;
+    $('#g7l1-paso').disabled=t>=MAX;
+    $('#g7l1-play').disabled=t>=MAX&&!corriendo;
+    $('#g7l1-cancelar').disabled=cancelaciones[sel]!==undefined||estado(por[sel]).cls==='x';
+  }
+  function avisos(){
+    // los eventos más importantes, en lenguaje llano, a medida que pasa el tiempo
+    eventos=[];
+    N.filter(n=>n.t==='ctx'&&n.cancelable).forEach(n=>{const e=estado(n);
+      if(e.cls==='x'){
+        const f=e.f;
+        if(f.causa==='plazo')eventos.push('«'+n.txt+'» está terminado por plazo ('+f.ms+' ms): context deadline exceeded.');
+        else eventos.push('«'+n.txt+'» está cancelado: context canceled.');
+      }
+    });
+    if(eventos.length>3)eventos=eventos.slice(0,3);
+  }
+  function avanza(d){t=Math.min(MAX,t+d);avisos();pintar();}
+  function bucle(ts){
+    if(!corriendo)return;
+    if(!ultimo)ultimo=ts;
+    acum+=(ts-ultimo)*(+$('#g7l1-vel').value)/1000;ultimo=ts;
+    if(acum>=1){const d=Math.floor(acum);acum-=d;avanza(d);}
+    if(t>=MAX){corriendo=false;$('#g7l1-play').textContent='Iniciar';$('#g7l1-play').setAttribute('aria-pressed','false');pintar();return;}
+    requestAnimationFrame(bucle);
+  }
+  function iniciar(){if(corriendo||t>=MAX)return;corriendo=true;ultimo=0;$('#g7l1-play').textContent='Pausa';$('#g7l1-play').setAttribute('aria-pressed','true');requestAnimationFrame(bucle);}
+  function pausar(){corriendo=false;$('#g7l1-play').textContent='Iniciar';$('#g7l1-play').setAttribute('aria-pressed','false');}
+  $('#g7l1-play').addEventListener('click',()=>{corriendo?pausar():iniciar();});
+  $('#g7l1-paso').addEventListener('click',()=>{pausar();avanza(50);});
+  $('#g7l1-rein').addEventListener('click',()=>{pausar();t=0;cancelaciones={};eventos=[];pintar();});
+  $('#g7l1-cancelar').addEventListener('click',()=>{if(cancelaciones[sel]===undefined){cancelaciones[sel]=t;avisos();pintar();}});
+  sel_.addEventListener('change',()=>{sel=sel_.value;pintar();});
+  // el tema claro/oscuro cambia las variables CSS: el SVG las usa directamente, así que solo se repinta.
+  if(window.matchMedia){const mq=window.matchMedia('(prefers-color-scheme: dark)');if(mq.addEventListener)mq.addEventListener('change',pintar);}
+  new MutationObserver(pintar).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','class']});
+  pintar();
+})();
+</script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="07-lab-2"]');
+  const $=s=>raiz.querySelector(s);
+  const NS='http://www.w3.org/2000/svg';
+  // Duraciones medidas en una corrida real (unos ms más que la demora fija: cambian de una corrida a otra).
+  const S=[{n:'pedidos',d:123,e:200,p:8000},{n:'pagos',d:255,e:200,p:8201},{n:'inventario',d:83,e:200,p:8202},{n:'envios',d:203,e:503,p:8203},{n:'notificaciones',d:906,e:200,p:8204}];
+  const X0=130,PX=480/2000,Y0=26,H=30,G=12;
+  const el=(tag,a,t)=>{const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);if(t!==undefined)e.textContent=t;return e;};
+  const pad=(s,n)=>String(s).padEnd(n);
+  const padl=(s,n)=>String(s).padStart(n);
+  function revisar(plazo,modo){
+    // devuelve, por servicio: inicio, fin, ok (alcanzó a responder), estado, texto de la línea
+    let acum=0;
+    return S.map(s=>{
+      const ini=modo==='sec'?Math.min(acum,plazo):0;
+      const finNat=ini+s.d;
+      const responde=finNat<=plazo&&!(plazo===0);
+      const fin=responde?finNat:plazo;
+      if(modo==='sec')acum=responde?finNat:plazo;
+      const ms=fin-ini;
+      const err='Get "http://127.0.0.1:'+s.p+'/salud/lista": context deadline exceeded';
+      const linea=responde?pad(s.n,15)+' '+pad(s.e,5)+' '+padl(ms,5)+' ms':pad(s.n,15)+' '+pad('error',5)+' '+padl(ms,5)+' ms  '+err;
+      return {s,ini,fin,finNat,responde,linea};
+    });
+  }
+  function pintar(){
+    const plazo=+$('#g7l2-plazo').value,modo=$('#g7l2-modo').value;
+    $('#g7l2-ms').textContent=plazo+' ms';
+    const R=revisar(plazo,modo);
+    const svg=$('#g7l2-svg');svg.textContent='';
+    // eje
+    svg.appendChild(el('path',{d:'M'+X0+' 246H'+(X0+480),stroke:'var(--muted)','stroke-width':'1.4'}));
+    [0,500,1000,1500,2000].forEach(v=>{const x=X0+v*PX;
+      svg.appendChild(el('path',{d:'M'+x+' 241V251',stroke:'var(--muted)'}));
+      svg.appendChild(el('text',{x:x,y:266,'text-anchor':'middle','font-size':'10','fill':'var(--muted)'},v+(v===0||v===2000?' ms':'')));});
+    R.forEach((r,i)=>{
+      const y=Y0+i*(H+G);
+      svg.appendChild(el('text',{x:6,y:y+H/2+4,'font-size':'11.5'},r.s.n));
+      const wFin=Math.max(0,(r.fin-r.ini))*PX;
+      const x=X0+r.ini*PX;
+      const fill=r.responde?(r.s.e===503?'var(--warm-soft)':'var(--good-soft)'):'var(--paper)';
+      const str=r.responde?(r.s.e===503?'var(--warm)':'var(--good)'):'var(--warm)';
+      if(!r.responde&&r.finNat>r.fin){
+        svg.appendChild(el('rect',{x:X0+r.fin*PX,y:y,width:Math.max(0,(r.finNat-r.fin)*PX),height:H,rx:4,fill:'none',stroke:'var(--line)','stroke-dasharray':'4 3'}));
+      }
+      svg.appendChild(el('rect',{x:x,y:y,width:Math.max(wFin,2),height:H,rx:4,fill:fill,stroke:str,'stroke-width':1.6}));
+      const txt=r.responde?(r.s.e+' · '+(r.fin-r.ini)+' ms'):'vence';
+      const tx=Math.max(wFin,2)>78?x+wFin/2:x+Math.max(wFin,2)+(r.responde?6:6);
+      svg.appendChild(el('text',{x:Math.max(wFin,2)>78?x+wFin/2:Math.min(tx,X0+480-70),y:y+H/2+4,'text-anchor':Math.max(wFin,2)>78?'middle':'start','font-size':'10.5'},txt));
+    });
+    const xp=X0+plazo*PX;
+    svg.appendChild(el('path',{d:'M'+xp+' 14V242',stroke:'var(--warm)','stroke-width':'2'}));
+    svg.appendChild(el('text',{x:Math.min(Math.max(xp,40),X0+450),y:11,'text-anchor':'middle','font-size':'10.5','font-weight':'700',fill:'var(--warm)'},'plazo '+plazo+' ms'));
+    const ok=R.filter(r=>r.responde&&r.s.e===200).length,caidos=R.filter(r=>r.responde&&r.s.e!==200).length,venc=R.filter(r=>!r.responde).length;
+    const total=Math.max.apply(null,R.map(r=>r.fin));
+    $('#g7l2-pre').textContent=R.map(r=>r.linea).join('\n')+'\n'+ok+' de 5 servicios en pie; total '+total+' ms (plazo '+(plazo>=1000?(plazo/1000)+'s':plazo+'ms')+')';
+    const quienes=R.filter(r=>!r.responde).map(r=>r.s.n);
+    let m='Con '+plazo+' ms ('+(modo==='con'?'concurrente':'secuencial, simulado')+'): '+ok+' servicios responden 200'+(caidos?', '+caidos+' responde 503 (envios: respondió, pero no está en pie)':'')+' y '+venc+(venc===1?' vence':' vencen')+(venc?' ('+quienes.join(', ')+')':'')+'.';
+    if(modo==='sec'&&venc)m+=' En secuencial el plazo es de toda la cadena: lo que tarda uno se le quita al siguiente, y los del final vencen sin haber empezado.';
+    if(modo==='con'&&plazo===500)m+=' Es el caso de la práctica: solo vence notificaciones.';
+    if(modo==='con'&&plazo===250)m+=' pagos tarda unos 255 ms: justo en el borde, no alcanza.';
+    $('#g7l2-out').textContent=m;
+  }
+  ['#g7l2-plazo','#g7l2-modo'].forEach(s=>$(s).addEventListener('input',pintar));
+  $('#g7l2-modo').addEventListener('change',pintar);
+  [['#g7l2-p500',500],['#g7l2-p250',250],['#g7l2-p100',100],['#g7l2-p2000',2000]].forEach(([s,v])=>$(s).addEventListener('click',()=>{$('#g7l2-plazo').value=v;pintar();}));
+  new MutationObserver(pintar).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','class']});
+  pintar();
+})();
+</script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="07-lab-3"]');
+  const $=s=>raiz.querySelector(s);
+  const SUMAS=2; // cada goroutine suma 2 veces; el resultado correcto es 4
+  const PASOS={
+    sin:['leer contador','sumar 1','escribir contador'],
+    mutex:['Lock()','leer contador','sumar 1','escribir contador','Unlock()'],
+    atomico:['contador.Add(1)']
+  };
+  let E; // estado
+  function nuevo(){return {mem:0,lock:null,g:[{i:0,reg:null},{i:0,reg:null}],hist:[]};}
+  const modo=()=>$('#g7l3-modo').value;
+  const total=()=>PASOS[modo()].length*SUMAS;
+  const terminada=(e,k)=>e.g[k].i>=total();
+  const paso=(e,k)=>PASOS[modo()][e.g[k].i%PASOS[modo()].length];
+  function puede(e,k){
+    if(terminada(e,k))return false;
+    if(modo()==='mutex'&&paso(e,k)==='Lock()'&&e.lock!==null&&e.lock!==k)return false;
+    return true;
+  }
+  function ejecutar(e,k){
+    // aplica el paso siguiente de la goroutine k; devuelve el texto de lo que pasó
+    const nom='AB'[k],g=e.g[k],p=paso(e,k);
+    let t;
+    if(p==='Lock()'){e.lock=k;t=nom+' toma el candado.';}
+    else if(p==='Unlock()'){e.lock=null;t=nom+' suelta el candado.';}
+    else if(p==='leer contador'){g.reg=e.mem;t=nom+' lee el contador: ve '+g.reg+'.';}
+    else if(p==='sumar 1'){g.reg=g.reg+1;t=nom+' suma 1 en su variable local: ahora '+g.reg+'.';}
+    else if(p==='escribir contador'){const antes=e.mem;e.mem=g.reg;t=nom+' escribe '+g.reg+' en el contador (había '+antes+').';}
+    else{e.mem+=1;t=nom+' suma 1 al contador en un solo paso indivisible: '+e.mem+'.';}
+    g.i++;
+    return t;
+  }
+  function lista(k){
+    const ol=$(k===0?'#g7l3-pa':'#g7l3-pb');ol.textContent='';
+    const e=E,P=PASOS[modo()],g=e.g[k];
+    for(let s=0;s<total();s++){
+      const li=document.createElement('li');
+      const veces=Math.floor(s/P.length)+1;
+      li.textContent=(veces)+'. '+P[s%P.length];
+      if(s<g.i)li.className='g7l3-hecho';
+      else if(s===g.i){li.className=puede(e,k)?'g7l3-sig':'g7l3-bloq';if(!puede(e,k))li.textContent+='  (espera el candado)';}
+      ol.appendChild(li);
+    }
+    $(k===0?'#g7l3-ra':'#g7l3-rb').textContent=modo()==='atomico'?'':'variable local: '+(g.reg===null?'—':g.reg);
+  }
+  let msg='Elige quién avanza. Con «sin protección», prueba a avanzar A (leer), B (leer) y después los demás pasos: las dos leerán el mismo valor.';
+  function pintar(){
+    lista(0);lista(1);
+    $('#g7l3-mem').firstChild.nodeValue=String(E.mem);
+    $('#g7l3-cand').textContent=modo()==='mutex'?(E.lock===null?'candado libre':'candado en manos de '+'AB'[E.lock]):'';
+    const fin=terminada(E,0)&&terminada(E,1);
+    $('#g7l3-a').disabled=!puede(E,0);
+    $('#g7l3-b').disabled=!puede(E,1);
+    $('#g7l3-azar').disabled=fin;
+    $('#g7l3-alt').disabled=fin;
+    let m=msg;
+    if(fin){
+      m+=' Terminaron las dos: el contador vale '+E.mem+' y el resultado correcto era '+(2*SUMAS)+(E.mem===2*SUMAS?'. Correcto.':'. Se perdieron '+(2*SUMAS-E.mem)+' suma(s): una goroutine escribió encima de lo que la otra acababa de escribir.');
+    }
+    $('#g7l3-out').textContent=m;
+  }
+  function elegirAzar(e){const c=[0,1].filter(k=>puede(e,k));return c.length?c[Math.floor(Math.random()*c.length)]:-1;}
+  function reiniciar(t){E=nuevo();msg=t||'Elige quién avanza. Con «sin protección», prueba a avanzar A (leer), B (leer) y después los demás pasos: las dos leerán el mismo valor.';pintar();}
+  $('#g7l3-a').addEventListener('click',()=>{msg=ejecutar(E,0);pintar();});
+  $('#g7l3-b').addEventListener('click',()=>{msg=ejecutar(E,1);pintar();});
+  $('#g7l3-azar').addEventListener('click',()=>{const k=elegirAzar(E);if(k>=0){msg=ejecutar(E,k);pintar();}});
+  $('#g7l3-alt').addEventListener('click',()=>{
+    // el peor caso: un paso de A, uno de B, uno de A, uno de B…
+    let k=0,guard=0;
+    while(!(terminada(E,0)&&terminada(E,1))&&guard++<100){
+      if(puede(E,k))ejecutar(E,k);
+      else if(puede(E,1-k))ejecutar(E,1-k);
+      k=1-k;
+    }
+    msg='Alternando un paso de cada una, desde el principio.';pintar();
+  });
+  $('#g7l3-rein').addEventListener('click',()=>reiniciar());
+  $('#g7l3-modo').addEventListener('change',()=>reiniciar());
+  $('#g7l3-mil').addEventListener('click',()=>{
+    const cuenta={};
+    for(let n=0;n<1000;n++){
+      const e=nuevo();let guard=0;
+      while(!(terminada(e,0)&&terminada(e,1))&&guard++<200){const k=elegirAzar(e);if(k<0)break;ejecutar(e,k);}
+      cuenta[e.mem]=(cuenta[e.mem]||0)+1;
+    }
+    const claves=Object.keys(cuenta).map(Number).sort((a,b)=>b-a);
+    msg='1.000 corridas con el orden elegido al azar ('+{sin:'sin protección',mutex:'con mutex',atomico:'atómico'}[modo()]+'): '+claves.map(c=>'terminó en '+c+': '+cuenta[c]+' veces').join('; ')+'. El correcto es '+(2*SUMAS)+'. Las cifras cambian en cada pulsación porque el azar es distinto.';
+    E=nuevo();pintar();
+  });
+  E=nuevo();pintar();
+})();
+</script>
+</body>
+</html>

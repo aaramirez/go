@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Errores como valores · Go · Go</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Go, el lenguaje que Google diseñó para servicios de red e infraestructura: simple a propósito, con errores como valores, interfaces implícitas y concurrencia con goroutines y canales, explicada con animaciones.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="errores-como-valores">
+<header class="topbar"><a class="brand" href="index.html"><b>Go</b></a><span class="eyebrow">Curso visual e interactivo · Desarrollo de software</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 03 DE 10</span><h1>Errores como valores</h1><p class="lede">Gonzalo Zambrano, el ingeniero de plataforma de Tienda Ejemplo, no quiere que su verificador le diga solo «falló»: quiere saber si el servicio está caído, si tardó demasiado o si responde, pero enfermo. Go no tiene excepciones: cada función devuelve su error como un valor más y quien la llama decide qué hacer. Este capítulo enseña a devolverlo, a agregarle contexto en cada capa, a preguntarle qué es, a limpiar con defer pase lo que pase y a dejar panic para lo que no debería ocurrir.</p></header>
+<section><h2><code>if err != nil</code>: el error como un valor más</h2><div class="prose"><p>El verificador de Gonzalo ya lee su lista de servicios y, en el capítulo 5, revisará los cinco a la vez. Pero antes tiene que contestar una pregunta más difícil que «¿cuánto tardó?»: <b>¿qué pasó cuando algo salió mal?</b> Esa palabra, «algo», esconde tres historias distintas. El servicio puede estar caído (nadie atiende esa dirección), puede tardar demasiado (se acabó la paciencia del verificador) o puede responder, pero con un 503, es decir, «estoy vivo, pero enfermo». Cada una pide una reacción distinta, y para distinguirlas el programa necesita que los errores sean algo que se pueda <b>mirar</b>, no solo imprimir.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en una cadena de ventanillas, como en un trámite de oficina. Si el sello falla en la ventanilla 3, hay dos formas de avisar. Una es tocar la alarma del edificio: suena en todos los pisos y alguien, lejos de allí, decide qué hacer; nadie en el camino supo qué pasó. La otra es que la ventanilla 3 devuelva el formulario a la 2 con una nota grapada, la 2 le agregue la suya y se lo pase a la 1. La primera es una <b>excepción</b> (<i>exception</i>): el aviso salta de golpe hasta quien sabe atraparlo. La segunda es la que eligió Go: el error es un <b>valor</b> (<i>value</i>) que sube por el mismo camino por el que bajó la llamada, y cada ventanilla puede leerlo, anotarlo y decidir.</p></div><div class="prose"><p>En Go, una función que puede fallar devuelve el error como <b>último valor de retorno</b> (las funciones con varios valores de retorno son del <a href="https://aaramirez.github.io/go/02-el-lenguaje.html" target="_blank" rel="noopener">capítulo 2</a>). Si todo salió bien, ese valor es <code>nil</code> (la nada: «sin error»). Quien llama lo recibe y lo revisa en la línea siguiente. Es el patrón más repetido de todo el lenguaje, y ya lo usa <code>servicios.Leer</code>, del proyecto:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">lista, err := servicios.Leer("servicios.txt")</span>
+<span class="ln">if err != nil {</span>
+<span class="ln">	fmt.Println("error:", err)</span>
+<span class="ln">	os.Exit(1)</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Cuatro cosas conviene notar. Primera: el error es un valor <b>ordinario</b>, de un tipo llamado <code>error</code> (el nombre es del lenguaje; la sección siguiente explica qué es), que se guarda en una variable, se pasa a otra función, se compara o se imprime como cualquier otro. Segunda: no hay <code>try</code> ni <code>catch</code>: el flujo de control es el <code>if</code> de siempre, y cada punto donde algo puede fallar se ve en el código. Tercera: el compilador no te obliga a mirar el error (puedes ignorarlo con <code>_</code>), pero si declaras <code>err</code> y nunca lo usas, el programa no compila, y herramientas como <code>go vet</code> y los linters (analizadores de código) avisan de los errores que se descartan. Cuarta: quien recibe un error <b>decide</b>: lo muestra, lo reintenta, lo traduce a otro error o lo devuelve a su propio llamador. En Python eso sería un <code>try/except</code> alrededor de la llamada; en JavaScript, un <code>try/catch</code> o un <code>.catch()</code>; en Go, el <code>if err != nil</code> justo debajo.</p></div><figure class="fig fig-flujo" id="03-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:740px" role="img" aria-label="El camino de un error en Go y con excepciones. Arriba, en Go: main llama a Revisar, Revisar llama a Comprobar y Comprobar llama a cliente.Get. Get falla y devuelve un error; cada capa lo recibe, le agrega una frase de contexto con %w y lo devuelve a la de arriba, hasta que main decide qué hacer. Abajo, con excepciones: el error salta de golpe desde Get hasta el catch de main y las capas intermedias ni se enteran.">
+<defs><marker id="f03d1-m-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="f03d1-k-sis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-sis"/></marker><marker id="f03d1-m-sis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-sis"/></marker></defs>
+<text x="20" y="26" class="t t-b" text-anchor="start">En Go: el error es un valor que sube capa por capa</text>
+<rect x="40" y="44" width="130" height="40" rx="8" class="c-red" />
+<text x="105.0" y="68.0" class="t t-s t-mono k-red" text-anchor="middle">main</text>
+<rect x="270" y="44" width="130" height="40" rx="8" class="c-red" />
+<text x="335.0" y="68.0" class="t t-s t-mono k-red" text-anchor="middle">Revisar</text>
+<rect x="500" y="44" width="130" height="40" rx="8" class="c-red" />
+<text x="565.0" y="68.0" class="t t-s t-mono k-red" text-anchor="middle">Comprobar</text>
+<rect x="730" y="44" width="130" height="40" rx="8" class="c-red" />
+<text x="795.0" y="68.0" class="t t-s t-mono k-red" text-anchor="middle">cliente.Get</text>
+<path d="M170 58L270 58" class="ln" marker-end="url(#f03d1-m-muted)"/>
+<text x="240" y="52" class="t t-xs t-m" text-anchor="middle">llama</text>
+<path d="M270 76L170 76" class="ln" marker-end="url(#f03d1-k-sis)"/>
+<path d="M400 58L500 58" class="ln" marker-end="url(#f03d1-m-muted)"/>
+<text x="470" y="52" class="t t-xs t-m" text-anchor="middle">llama</text>
+<path d="M500 76L400 76" class="ln" marker-end="url(#f03d1-k-sis)"/>
+<path d="M630 58L730 58" class="ln" marker-end="url(#f03d1-m-muted)"/>
+<text x="700" y="52" class="t t-xs t-m" text-anchor="middle">llama</text>
+<path d="M730 76L630 76" class="ln" marker-end="url(#f03d1-k-sis)"/>
+<text x="795" y="108" class="t t-s k-sis" text-anchor="middle">falla: «conexión rechazada»</text>
+<text x="795" y="124" class="t t-s t-m" text-anchor="middle">devuelve (resp vacía, err)</text>
+<rect x="490" y="140" width="150" height="54" rx="8" class="caja" />
+<text x="565.0" y="159.0" class="t t-xs t-mono" text-anchor="middle">if err != nil {</text>
+<text x="565.0" y="171.0" class="t t-xs t-mono" text-anchor="middle">  return fmt.Errorf(</text>
+<text x="565.0" y="183.0" class="t t-xs t-mono" text-anchor="middle">  «comprobar: %w», err)</text>
+<rect x="260" y="140" width="150" height="54" rx="8" class="caja" />
+<text x="335.0" y="159.0" class="t t-xs t-mono" text-anchor="middle">if err != nil {</text>
+<text x="335.0" y="171.0" class="t t-xs t-mono" text-anchor="middle">  return fmt.Errorf(</text>
+<text x="335.0" y="183.0" class="t t-xs t-mono" text-anchor="middle">  «revisar: %w», err)</text>
+<rect x="30" y="140" width="150" height="54" rx="8" class="caja" />
+<text x="105.0" y="159.0" class="t t-xs t-mono" text-anchor="middle">if err != nil {</text>
+<text x="105.0" y="171.0" class="t t-xs t-mono" text-anchor="middle">  decide: mostrar,</text>
+<text x="105.0" y="183.0" class="t t-xs t-mono" text-anchor="middle">  reintentar, salir</text>
+<text x="450" y="214" class="t t-s t-m" text-anchor="middle">Cada capa agrega contexto y devuelve; solo quien puede decidir algo decide.</text>
+<text x="20" y="248" class="t t-b" text-anchor="start">Con excepciones (Python, Java, JavaScript): el error salta</text>
+<rect x="40" y="262" width="130" height="40" rx="8" class="c-red" />
+<text x="105.0" y="286.0" class="t t-s t-mono k-red" text-anchor="middle">main</text>
+<rect x="270" y="262" width="130" height="40" rx="8" class="caja" stroke-dasharray="5 4"/>
+<text x="335.0" y="286.0" class="t t-s t-mono" text-anchor="middle">Revisar</text>
+<rect x="500" y="262" width="130" height="40" rx="8" class="caja" stroke-dasharray="5 4"/>
+<text x="565.0" y="286.0" class="t t-s t-mono" text-anchor="middle">Comprobar</text>
+<rect x="730" y="262" width="130" height="40" rx="8" class="c-red" />
+<text x="795.0" y="286.0" class="t t-s t-mono k-red" text-anchor="middle">cliente.Get</text>
+<path d="M170 282L270 282" class="ln" marker-end="url(#f03d1-m-muted)"/>
+<path d="M400 282L500 282" class="ln" marker-end="url(#f03d1-m-muted)"/>
+<path d="M630 282L730 282" class="ln" marker-end="url(#f03d1-m-muted)"/>
+<path d="M795 304C795 372 105 372 105 306" class="ln ln-d" marker-end="url(#f03d1-m-sis)"/>
+<text x="450" y="382" class="t t-s k-sis" text-anchor="middle">throw / raise: salta de golpe hasta el try/catch de main</text>
+<text x="385" y="322" class="t t-s t-m" text-anchor="middle">Revisar y Comprobar no escriben nada: ni se enteran</text>
+<rect x="20" y="392" width="860" height="36" rx="10" class="caja" />
+<text x="450" y="415" class="t t-s" text-anchor="middle">En Go el camino de vuelta se ve en el código: cada «if err != nil» es un punto donde el error pasa por tus manos.</text>
+</svg></div><figcaption><b>El camino de un error: en Go y con excepciones.</b> Arriba, en Go: <code>main</code> llama a <code>Revisar</code>, que llama a <code>Comprobar</code>, que llama a <code>cliente.Get</code>. <code>Get</code> falla y devuelve un error; cada capa lo recibe, le agrega una frase de contexto con <code>%w</code> y lo devuelve a la de arriba, hasta que <code>main</code> decide qué hacer. Abajo, con excepciones: el error salta de golpe desde <code>Get</code> hasta el <code>catch</code> de <code>main</code>, y las capas intermedias ni se enteran.</figcaption></figure><div class="prose"><p>Hay una trampa de diseño que el verificador ya muestra. <code>servicios.Verificar</code> devuelve un <code>Resultado</code> cuyo campo <code>Err</code> es <code>nil</code> cuando el servicio <b>respondió</b>, aunque haya respondido 503. Para Go, «la llamada funcionó» y «el servicio está sano» son preguntas distintas: un 503 llegó completo, así que no es un error de la llamada. Si Gonzalo quiere tratarlo como un fallo, es una decisión <b>suya</b>, y la toma con un error propio. De eso se ocupa la sección siguiente.</p></div></section>
+<section><h2>La interfaz <code>error</code> y los errores propios</h2><div class="prose"><p>¿Qué es, entonces, ese tipo <code>error</code>? Es una <b>interfaz</b> (<i>interface</i>): una lista de métodos que un tipo debe tener. La de <code>error</code> está declarada en el propio lenguaje y tiene un único método:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">type error interface {</span>
+<span class="ln">	Error() string</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Cualquier tipo que tenga un método <code>Error() string</code> <b>es</b> un error, sin declarar nada más (el capítulo 4 explica por qué: las interfaces de Go se cumplen en silencio). Hay dos formas cortas de crear uno. <code>errors.New("texto")</code> devuelve un error que solo tiene un texto, y <code>fmt.Errorf("texto %d", n)</code> hace lo mismo con formato. Para casos como «el archivo no existe», la biblioteca estándar usa un <b>error centinela</b> (<i>sentinel error</i>): un valor fijo, declarado una vez, que todos comparan. Por convención su nombre empieza con <code>Err</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// ErrSinLista es un error centinela: un valor fijo que se compara con errors.Is.</span>
+<span class="ln">var ErrSinLista = errors.New("la lista de servicios está vacía")</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Pero a veces el texto no basta: Gonzalo quiere saber <b>qué estado</b> devolvió el servicio sin tener que leerlo de una frase. Para eso se define un <b>error propio</b> (<i>custom error</i>): un tipo cualquiera, casi siempre un struct (del capítulo 2), con un método <code>Error()</code>. La convención es nombrarlo con el sufijo <code>Error</code> o con el prefijo <code>Err</code>, como <code>fs.PathError</code> o el <code>ErrServicio</code> del proyecto:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// ErrServicio es un error propio: el servicio respondió, pero no con 200.</span>
+<span class="ln">type ErrServicio struct {</span>
+<span class="ln">	Nombre string</span>
+<span class="ln">	Estado int</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">func (e *ErrServicio) Error() string {</span>
+<span class="ln">	return fmt.Sprintf("el servicio respondió %d", e.Estado)</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El método tiene <b>receptor por puntero</b> (<code>*ErrServicio</code>, tema del capítulo 2), así que el error que se devuelve es un puntero: <code>&amp;ErrServicio{Nombre: "envios", Estado: 503}</code>. Lo valioso es que el error ahora <b>lleva datos</b>: quien lo reciba puede leer <code>Estado</code> como un campo, no adivinarlo de un texto.</p></div><figure class="fig fig-esquema" id="03-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 400" style="min-width:740px" role="img" aria-label="La interfaz error y sus implementaciones. Arriba, la interfaz error, que exige un único método: Error() string. Debajo, cuatro tipos que la cumplen sin declararlo: errors.New devuelve un puntero a errorString; ErrServicio, el error propio del verificador, lleva el nombre y el estado; fs.PathError lleva operación, ruta y el error de abajo; net.OpError lleva la operación de red y también envuelve otro error. A la izquierda, una función que devuelve dos valores: la lista y un error, y cuál de los dos es nil dice si todo salió bien.">
+<defs><marker id="f03d2-k-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<rect x="300" y="24" width="300" height="56" rx="8" class="c-tra" />
+<text x="450.0" y="42.0" class="t t-s t-mono k-tra" text-anchor="middle">type error interface {</text>
+<text x="450.0" y="56.0" class="t t-s t-mono" text-anchor="middle">    Error() string</text>
+<text x="450.0" y="70.0" class="t t-s t-mono" text-anchor="middle">}</text>
+<rect x="30" y="190" width="180" height="56" rx="8" class="c-red" />
+<text x="120.0" y="214.5" class="t t-s t-mono k-red" text-anchor="middle">*errors.errorString</text>
+<text x="120.0" y="229.5" class="t t-s t-mono" text-anchor="middle">errors.New("…")</text>
+<path d="M120 190L300.0 80" class="ln ln-d" marker-end="url(#f03d2-k-tra)"/>
+<text x="120" y="266" class="t t-xs t-m" text-anchor="middle">un texto, nada más</text>
+<rect x="250" y="190" width="180" height="56" rx="8" class="c-red" />
+<text x="340.0" y="214.5" class="t t-s t-mono k-red" text-anchor="middle">*ErrServicio</text>
+<text x="340.0" y="229.5" class="t t-s t-mono" text-anchor="middle">{Nombre, Estado}</text>
+<path d="M340 190L400.0 80" class="ln ln-d" marker-end="url(#f03d2-k-tra)"/>
+<text x="340" y="266" class="t t-xs t-m" text-anchor="middle">datos propios del verificador</text>
+<rect x="470" y="190" width="180" height="56" rx="8" class="c-red" />
+<text x="560.0" y="214.5" class="t t-s t-mono k-red" text-anchor="middle">*fs.PathError</text>
+<text x="560.0" y="229.5" class="t t-s t-mono" text-anchor="middle">{Op, Path, Err}</text>
+<path d="M560 190L500.0 80" class="ln ln-d" marker-end="url(#f03d2-k-tra)"/>
+<text x="560" y="266" class="t t-xs t-m" text-anchor="middle">abrir un archivo que falta</text>
+<rect x="690" y="190" width="180" height="56" rx="8" class="c-red" />
+<text x="780.0" y="214.5" class="t t-s t-mono k-red" text-anchor="middle">*net.OpError</text>
+<text x="780.0" y="229.5" class="t t-s t-mono" text-anchor="middle">{Op, Net, Addr, Err}</text>
+<path d="M780 190L600.0 80" class="ln ln-d" marker-end="url(#f03d2-k-tra)"/>
+<text x="780" y="266" class="t t-xs t-m" text-anchor="middle">marcar a un servicio caído</text>
+<text x="450" y="302" class="t t-s t-m" text-anchor="middle">Todos tienen un método Error() string: ninguno dice «implements error».</text>
+<rect x="20" y="322" width="860" height="64" rx="10" class="caja" />
+<text x="40" y="346" class="t t-s t-mono" text-anchor="start">func Leer(ruta string) ([]Servicio, error)</text>
+<rect x="560" y="330" width="150" height="20" rx="6" class="c-enl" />
+<text x="635.0" y="344.0" class="t t-xs t-mono k-enl" text-anchor="middle">(lista, nil)  todo bien</text>
+<rect x="720" y="330" width="150" height="20" rx="6" class="d-sis" />
+<text x="795.0" y="344.0" class="t t-xs t-mono k-sis" text-anchor="middle">(nil, err)  algo falló</text>
+<text x="40" y="372" class="t t-s t-m" text-anchor="start">Dos valores de retorno: el error siempre va al final y nil significa «sin error».</text>
+</svg></div><figcaption><b>La interfaz <code>error</code> y quién la cumple.</b> Arriba, la interfaz <code>error</code>, que pide un único método, <code>Error() string</code>. Abajo, cuatro tipos que la cumplen sin declararlo: el de <code>errors.New</code> (un texto), el <code>ErrServicio</code> del verificador (nombre y estado), el <code>fs.PathError</code> de la biblioteca (operación, ruta y el error de abajo) y el <code>net.OpError</code> (el error de red al marcar a un servicio). En el recuadro de abajo, una función con dos valores de retorno: <code>(lista, nil)</code> si todo salió bien, <code>(nil, err)</code> si algo falló.</figcaption></figure><div class="prose"><p>Como la tradición es devolver errores, hay una trampa famosa que conviene conocer desde ya. Una interfaz guarda <b>dos cosas</b>: el tipo del valor y el valor mismo. Una interfaz es <code>nil</code> solo cuando ambas están vacías. Si una función devuelve un puntero <code>nil</code> de un tipo concreto dentro de un <code>error</code>, la interfaz ya tiene tipo, y <code>err != nil</code> da verdadero:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func comprobar() error {</span>
+<span class="ln">	var e *ErrServicio // un puntero nil</span>
+<span class="ln">	return e           // ¡no devuelve nil!: (tipo *ErrServicio, valor nil)</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">err := comprobar()</span>
+<span class="ln">fmt.Println(err != nil) // true</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La regla práctica: cuando no hay error, devuelve <code>nil</code> <b>literal</b> (<code>return nil</code>), nunca una variable de un tipo concreto que resultó estar vacía. El capítulo 4 retoma las dos mitades de una interfaz.</p></div></section>
+<section><h2>Envolver errores con <code>%w</code>, y revisarlos con <code>errors.Is</code> y <code>errors.As</code></h2><div class="prose"><p>Un error que sube por tres capas sin comentarios dice poco. Si <code>main</code> solo ve «connection refused», no sabe <b>a quién</b> le marcó el verificador. Por eso cada capa agrega su contexto antes de devolver el error, y lo hace con <code>fmt.Errorf</code> y el verbo <code>%w</code> (de <i>wrap</i>, <b>envolver</b>, <i>wrapping</i>): crea un error nuevo cuyo texto incluye una frase propia <b>y guarda dentro al error original</b>. Desde Go 1.13 (2019) es la forma estándar:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func Comprobar(cliente *http.Client, s servicios.Servicio) error {</span>
+<span class="ln">	resp, err := cliente.Get(s.URL)</span>
+<span class="ln">	if err != nil {</span>
+<span class="ln">		return fmt.Errorf("comprobar %s: %w", s.Nombre, err)</span>
+<span class="ln">	}</span>
+<span class="ln">	defer resp.Body.Close()</span>
+<span class="ln">	if resp.StatusCode != http.StatusOK {</span>
+<span class="ln">		return fmt.Errorf("comprobar %s: %w", s.Nombre, &amp;ErrServicio{Nombre: s.Nombre, Estado: resp.StatusCode})</span>
+<span class="ln">	}</span>
+<span class="ln">	return nil</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Las otras dos capas son una línea cada una. <code>Revisar</code> (la función que revisa los cinco servicios, <code>errors.Join</code> incluido, que se explica más abajo) agrega la segunda, en <code>revision.go</code>, y <code>main</code> agrega la tercera, en <code>errores/main.go</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// en Revisar: la segunda capa envuelve los fallos que junta errors.Join</span>
+<span class="ln">return fmt.Errorf("revisar los servicios: %w", errors.Join(fallas...))</span>
+<span class="ln"></span>
+<span class="ln">// en main: la tercera capa</span>
+<span class="ln">err = fmt.Errorf("arrancar el verificador: %w", err)</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Con tres capas, el error que llega a <code>main</code> se lee como una frase de afuera hacia adentro: <code>arrancar el verificador: revisar los servicios: comprobar envios: el servicio respondió 503</code>. Es la primera línea del resumen que imprime el programa <code>errores</code> con el simulador en marcha; la línea siguiente es el error de <code>notificaciones</code>, que <code>errors.Join</code> junta aparte. Lo importante es lo que ya no se ve: el <code>*ErrServicio</code> sigue <b>vivo dentro</b> de esa frase. Quien recibe el error lo puede recorrer, capa por capa, con dos funciones del paquete <code>errors</code>:</p><ul><li><b><code>errors.Is(err, objetivo)</code></b> (<i>is</i>) pregunta «¿hay en esta cadena <b>este</b> error?». Sirve para centinelas: <code>errors.Is(err, fs.ErrNotExist)</code> es verdadero si, en alguna capa, el error original fue «el archivo no existe». Compara cada eslabón con el objetivo, desenvolviendo uno a uno.</li><li><b><code>errors.As(err, &amp;destino)</code></b> (<i>as</i>) pregunta «¿hay en esta cadena un error <b>de este tipo</b>?» y, si lo hay, lo deja en <code>destino</code> para leer sus campos. Sirve para errores propios: <code>errors.As(err, &amp;enfermo)</code>, con <code>var enfermo *ErrServicio</code>, entrega el 503 y su estado.</li></ul></div><figure class="fig fig-esquema" id="03-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:740px" role="img" aria-label="La cadena de errores envueltos y cómo la recorren errors.Is y errors.As. Arriba, con %w en las tres capas: el error de arriba, «arrancar el verificador», envuelve a «revisar los servicios», que envuelve a «comprobar envios», que envuelve al error de fondo, un ErrServicio con estado 503. errors.As llama a Unwrap capa por capa, pregunta en cada una si es un ErrServicio y lo encuentra en la cuarta. Abajo, si una capa usa %v en lugar de %w, la cadena se corta en esa capa y errors.As no llega al error de fondo.">
+<defs><marker id="f03d3-k-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="24" class="t t-b" text-anchor="start">Las tres capas con %w: la cadena está entera</text>
+<rect x="30" y="40" width="160" height="54" rx="8" class="c-red" />
+<text x="110.0" y="63.5" class="t t-s t-mono k-red" text-anchor="middle">arrancar el</text>
+<text x="110.0" y="78.5" class="t t-s t-mono" text-anchor="middle">verificador: …</text>
+<rect x="250" y="40" width="160" height="54" rx="8" class="c-red" />
+<text x="330.0" y="63.5" class="t t-s t-mono k-red" text-anchor="middle">revisar los</text>
+<text x="330.0" y="78.5" class="t t-s t-mono" text-anchor="middle">servicios: …</text>
+<rect x="470" y="40" width="160" height="54" rx="8" class="c-red" />
+<text x="550.0" y="63.5" class="t t-s t-mono k-red" text-anchor="middle">comprobar</text>
+<text x="550.0" y="78.5" class="t t-s t-mono" text-anchor="middle">envios: …</text>
+<rect x="690" y="40" width="160" height="54" rx="8" class="d-sis" />
+<text x="770.0" y="63.5" class="t t-s t-mono k-sis" text-anchor="middle">*ErrServicio</text>
+<text x="770.0" y="78.5" class="t t-s t-mono" text-anchor="middle">503</text>
+<path d="M190 67L250 67" class="ln" marker-end="url(#f03d3-k-tra)"/>
+<text x="220" y="60" class="t t-xs k-tra" text-anchor="middle">Unwrap</text>
+<path d="M410 67L470 67" class="ln" marker-end="url(#f03d3-k-tra)"/>
+<text x="440" y="60" class="t t-xs k-tra" text-anchor="middle">Unwrap</text>
+<path d="M630 67L690 67" class="ln" marker-end="url(#f03d3-k-tra)"/>
+<text x="660" y="60" class="t t-xs k-tra" text-anchor="middle">Unwrap</text>
+<text x="110" y="118" class="t t-xs t-m" text-anchor="middle">¿es ErrServicio? no</text>
+<text x="330" y="118" class="t t-xs t-m" text-anchor="middle">¿es ErrServicio? no</text>
+<text x="550" y="118" class="t t-xs t-m" text-anchor="middle">¿es ErrServicio? no</text>
+<text x="770" y="118" class="t t-xs k-enl" text-anchor="middle">¡sí! enfermo.Estado = 503</text>
+<text x="450" y="150" class="t t-s t-m" text-anchor="middle">errors.As(err, &amp;enfermo) camina de afuera hacia adentro hasta encontrar el tipo.</text>
+<text x="20" y="200" class="t t-b" text-anchor="start">Una capa con %v en lugar de %w: la cadena se corta</text>
+<rect x="30" y="218" width="160" height="54" rx="8" class="c-red" />
+<text x="110.0" y="241.5" class="t t-s t-mono k-red" text-anchor="middle">arrancar el</text>
+<text x="110.0" y="256.5" class="t t-s t-mono" text-anchor="middle">verificador: …</text>
+<rect x="250" y="218" width="160" height="54" rx="8" class="caja" stroke-dasharray="5 4"/>
+<text x="330.0" y="241.5" class="t t-s t-mono" text-anchor="middle">revisar los</text>
+<text x="330.0" y="256.5" class="t t-s t-mono" text-anchor="middle">servicios: …  (%v)</text>
+<rect x="470" y="218" width="160" height="54" rx="8" class="c-red" stroke-dasharray="5 4"/>
+<text x="550.0" y="241.5" class="t t-s t-mono k-red" text-anchor="middle">comprobar</text>
+<text x="550.0" y="256.5" class="t t-s t-mono" text-anchor="middle">envios: …</text>
+<rect x="690" y="218" width="160" height="54" rx="8" class="d-sis" stroke-dasharray="5 4"/>
+<text x="770.0" y="241.5" class="t t-s t-mono k-sis" text-anchor="middle">*ErrServicio</text>
+<text x="770.0" y="256.5" class="t t-s t-mono" text-anchor="middle">503</text>
+<path d="M190 245L250 245" class="ln" marker-end="url(#f03d3-k-tra)"/>
+<text x="220" y="238" class="t t-xs k-tra" text-anchor="middle">Unwrap</text>
+<path d="M410 245L470 245" class="ln ln-d"/>
+<path d="M432 235L448 255M448 235L432 255" class="ln s-warm"/>
+<text x="330" y="296" class="t t-xs k-sis" text-anchor="middle">aquí termina: el texto sigue</text>
+<text x="330" y="310" class="t t-xs k-sis" text-anchor="middle">igual, pero ya no hay error dentro</text>
+<text x="770" y="296" class="t t-s k-sis" text-anchor="middle">errors.As: false</text>
+<text x="770" y="312" class="t t-xs t-m" text-anchor="middle">(nunca llegó hasta aquí)</text>
+<rect x="20" y="340" width="860" height="84" rx="10" class="caja" />
+<text x="40" y="364" class="t t-xs t-mono" text-anchor="start">fmt.Errorf("comprobar %s: %w", nombre, err)   conserva el error de abajo: errors.Is y errors.As lo encuentran</text>
+<text x="40" y="384" class="t t-xs t-mono" text-anchor="start">fmt.Errorf("comprobar %s: %v", nombre, err)   solo copia su texto: el error de abajo se pierde</text>
+<text x="40" y="404" class="t t-xs t-mono" text-anchor="start">errors.Join(e1, e2, …)  junta varios errores en uno; Is y As miran dentro de todos</text>
+</svg></div><figcaption><b>La cadena de errores y cómo la recorren <code>errors.Is</code> y <code>errors.As</code>.</b> Arriba, con <code>%w</code> en las tres capas: «arrancar el verificador» envuelve a «revisar los servicios», que envuelve a «comprobar envios», que envuelve al <code>*ErrServicio</code> con el estado 503. <code>errors.As</code> llama a <code>Unwrap</code> capa por capa, pregunta en cada una si es un <code>*ErrServicio</code> y lo encuentra en la cuarta. (Entre la segunda y la tercera capa, el programa tiene además el <code>errors.Join</code> de <code>Revisar</code>; no cambia la lectura.) Abajo, si una capa usa <code>%v</code> en lugar de <code>%w</code>, la cadena se corta en esa capa: el texto sigue igual, pero <code>errors.As</code> ya no llega al error de fondo.</figcaption></figure><div class="prose"><p>Así Gonzalo puede traducir cada error a una frase que entienda. Esta es la función <code>Clasificar</code> del proyecto:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func Clasificar(err error) string {</span>
+<span class="ln">	var enfermo *ErrServicio</span>
+<span class="ln">	var red net.Error</span>
+<span class="ln">	var op *net.OpError</span>
+<span class="ln">	switch {</span>
+<span class="ln">	case err == nil:</span>
+<span class="ln">		return "en pie"</span>
+<span class="ln">	case errors.As(err, &amp;enfermo):</span>
+<span class="ln">		return fmt.Sprintf("responde, pero enfermo (estado %d)", enfermo.Estado)</span>
+<span class="ln">	case errors.As(err, &amp;red) &amp;&amp; red.Timeout():</span>
+<span class="ln">		return "tardó demasiado: se acabó el plazo"</span>
+<span class="ln">	case errors.As(err, &amp;op) &amp;&amp; op.Op == "dial":</span>
+<span class="ln">		return "caído: nadie atiende esa dirección"</span>
+<span class="ln">	default:</span>
+<span class="ln">		return "falla desconocida"</span>
+<span class="ln">	}</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Los tres casos del principio salen de tres tipos distintos de error: el <code>*ErrServicio</code> es nuestro; el que vence el plazo es un error de red que contesta <code>Timeout()</code>; y el de «nadie atiende» es un <code>*net.OpError</code> de la operación <code>dial</code> (marcar, <i>dial</i>, abrir la conexión). Todo lo que hizo falta fue envolver con <code>%w</code> en cada capa. El texto exacto del error de red depende del sistema operativo (en Windows aparece «connectex: No connection could be made…», en Linux y macOS, «connect: connection refused»), y por eso conviene preguntar por el <b>tipo</b> y no comparar frases.</p><p>El laboratorio siguiente deja envolver y desenvolver a mano, y mostrar qué pasa con un <code>%v</code> donde debía ir un <code>%w</code>.</p></div><div class="lab" id="03-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>La cadena de errores: envuelve un error en tres capas y desenvuélvelo con errors.Is y errors.As</h3></div><p class="hint">Elige un error de fondo y decide, capa por capa, si se envuelve con <code>%w</code> o se copia con <code>%v</code>. Después elige una pregunta y pulsa Paso o Iniciar: la lupa recorre la cadena de afuera hacia adentro. Las tres capas son las del programa <code>errores</code> del proyecto, y la cadena se comprobó contra la ejecución real con Go 1.27.5: con las tres capas en <code>%w</code>, cada pregunta encuentra su error de fondo; basta un <code>%v</code> en cualquier capa para que ninguna lo encuentre, aunque el texto sea idéntico. Los textos de los errores de red son los de Linux y macOS (en Windows cambian las frases del sistema, no la cadena). Empieza con el 503 y la pregunta <code>errors.As(err, &amp;enfermo)</code>, y luego cambia la capa 2 a <code>%v</code> y repite.</p><style>
+[id="03-lab-1"] .g3l1-rot{font:700 .7rem var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:6px}
+[id="03-lab-1"] .g3l1-capas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px}
+[id="03-lab-1"] .g3l1-capas code{font:500 .74rem var(--f-mono);font-variant-ligatures:none;color:var(--muted);display:block;margin-bottom:4px}
+[id="03-lab-1"] .g3l1-msg{font:500 .78rem/1.55 var(--f-mono);font-variant-ligatures:none;background:var(--paper);border-radius:8px;padding:8px 12px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+[id="03-lab-1"] .g3l1-preg button{text-align:left;font-family:var(--f-mono);font-size:.74rem;font-variant-ligatures:none}
+[id="03-lab-1"] .g3l1-preg .btns{flex-direction:column;align-items:stretch}
+[id="03-lab-1"] svg.g3l1-svg{display:block;width:100%;max-width:640px;height:auto;background:var(--card);border-radius:8px}
+[id="03-lab-1"] .g3l1-svg text{font-family:var(--f-mono);font-size:11px;fill:var(--ink);font-variant-ligatures:none}
+[id="03-lab-1"] .g3l1-svg .g3l1-m{fill:var(--muted);font-family:var(--f-display);font-size:11px}
+[id="03-lab-1"] .g3l1-svg .g3l1-n{fill:var(--paper);stroke:var(--line);stroke-width:1.5}
+[id="03-lab-1"] .g3l1-svg .g3l1-n.g3l1-aqui{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2.5}
+[id="03-lab-1"] .g3l1-svg .g3l1-n.g3l1-visto{opacity:.55}
+[id="03-lab-1"] .g3l1-svg .g3l1-n.g3l1-base{stroke:var(--warm)}
+[id="03-lab-1"] .g3l1-svg .g3l1-n.g3l1-ok{fill:var(--good-soft);stroke:var(--good);stroke-width:2.5}
+[id="03-lab-1"] .g3l1-svg .g3l1-n.g3l1-sin{opacity:.35;stroke-dasharray:5 4}
+[id="03-lab-1"] .g3l1-svg .g3l1-flecha{stroke:var(--muted);stroke-width:1.6;fill:none}
+[id="03-lab-1"] .g3l1-svg .g3l1-flecha.g3l1-w{stroke:var(--accent)}
+[id="03-lab-1"] .g3l1-svg .g3l1-flecha.g3l1-corte{stroke:var(--warm);stroke-dasharray:4 3}
+[id="03-lab-1"] .g3l1-svg .g3l1-verbo{font-size:12px;font-weight:700;fill:var(--accent)}
+[id="03-lab-1"] .g3l1-svg .g3l1-verbo.g3l1-v{fill:var(--warm)}
+[id="03-lab-1"] .g3l1-svg .g3l1-x{stroke:var(--warm);stroke-width:2.5;fill:none}
+[id="03-lab-1"] .g3l1-svg .g3l1-si{fill:var(--good);font-weight:700}
+[id="03-lab-1"] .g3l1-svg .g3l1-no{fill:var(--warm)}
+[id="03-lab-1"] .readout.texto{display:block;line-height:1.55}
+</style>
+
+<div class="g3l1-capas">
+  <div><span class="g3l1-rot">Error de fondo</span>
+    <div class="btns" id="g3l1-base" role="group" aria-label="Error de fondo">
+      <button type="button" data-k="503" aria-pressed="true">El servicio responde 503</button>
+      <button type="button" data-k="archivo" aria-pressed="false">El archivo no existe</button>
+      <button type="button" data-k="rechazada" aria-pressed="false">Conexión rechazada</button>
+      <button type="button" data-k="plazo" aria-pressed="false">Plazo vencido</button>
+    </div></div>
+  <div><span class="g3l1-rot">Capa 1 (la más honda)</span><code>comprobar envios: …</code>
+    <div class="btns" id="g3l1-c1" role="group" aria-label="Capa 1">
+      <button type="button" data-k="w" aria-pressed="true">%w (envuelve)</button>
+      <button type="button" data-k="v" aria-pressed="false">%v (solo copia el texto)</button>
+    </div></div>
+  <div><span class="g3l1-rot">Capa 2</span><code>revisar los servicios: …</code>
+    <div class="btns" id="g3l1-c2" role="group" aria-label="Capa 2">
+      <button type="button" data-k="w" aria-pressed="true">%w (envuelve)</button>
+      <button type="button" data-k="v" aria-pressed="false">%v (solo copia el texto)</button>
+    </div></div>
+  <div><span class="g3l1-rot">Capa 3 (la de arriba)</span><code>arrancar el verificador: …</code>
+    <div class="btns" id="g3l1-c3" role="group" aria-label="Capa 3">
+      <button type="button" data-k="w" aria-pressed="true">%w (envuelve)</button>
+      <button type="button" data-k="v" aria-pressed="false">%v (solo copia el texto)</button>
+    </div></div>
+</div>
+
+<div><span class="g3l1-rot">El error que llega a main (err.Error())</span><pre class="g3l1-msg" id="g3l1-msg" aria-label="Texto del error"></pre></div>
+
+<div class="g3l1-capas g3l1-preg">
+  <div><span class="g3l1-rot">La pregunta</span>
+    <div class="btns" id="g3l1-preg" role="group" aria-label="Pregunta">
+      <button type="button" data-k="0" aria-pressed="false">errors.Is(err, fs.ErrNotExist)</button>
+      <button type="button" data-k="1" aria-pressed="false">errors.Is(err, context.DeadlineExceeded)</button>
+      <button type="button" data-k="2" aria-pressed="true">errors.As(err, &amp;enfermo)  // *ErrServicio</button>
+      <button type="button" data-k="3" aria-pressed="false">errors.As(err, &amp;op)  // *net.OpError</button>
+    </div></div>
+  <div><span class="g3l1-rot">Recorrido</span>
+    <div class="btns">
+      <button type="button" id="g3l1-paso">Paso</button>
+      <button type="button" id="g3l1-play" aria-pressed="false">Iniciar</button>
+      <button type="button" id="g3l1-rein">Reiniciar</button>
+    </div></div>
+</div>
+
+<svg class="g3l1-svg" id="g3l1-svg" viewBox="0 0 640 220" role="img" aria-label="Las tres capas de contexto y el error de fondo, como cuatro cajas encadenadas; el recorrido de errors.Is o errors.As va de la capa de arriba hacia adentro y se detiene en el error de fondo o donde una capa se hizo con %v"></svg>
+<div class="readout texto" aria-live="polite"><span id="g3l1-out"></span></div></div><div class="prose"><p>Dos detalles más. Primero, <code>%w</code> es una <b>decisión de diseño</b>: envolver un error es decir «quien me llame puede depender de este error de abajo». Si no quieres comprometerte con eso (por ejemplo, para no exponer qué base de datos usas por dentro), usa <code>%v</code>, que copia el texto y esconde el original. Segundo, a veces hay <b>varios</b> errores a la vez: el verificador revisa cinco servicios y puede fallar más de uno. <code>errors.Join(errs...)</code> (Go 1.20, 2023) junta una lista de errores en uno solo, y <code>errors.Is</code> y <code>errors.As</code> miran dentro de todos; <code>Revisar</code> en el proyecto lo usa para devolver, de una vez, todos los servicios con problemas.</p><p>Go 1.26 (febrero de 2026) agregó <code>errors.AsType</code>, una versión de <code>errors.As</code> que usa genéricos (el tema del capítulo 4) y no necesita declarar la variable antes: <code>enfermo, ok := errors.AsType[*ErrServicio](err)</code>. Es más corta y comprueba el tipo al compilar. Como el proyecto pide Go 1.25 o más nuevo, el curso se queda con <code>errors.As</code>, que funciona en todas las versiones.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Provoca los tres errores del verificador</h3></div><p>Vas a correr los programas del capítulo y a ver cómo el mismo <code>Clasificar</code> reconoce cada error. Necesitas Go 1.25 o más nuevo y el proyecto <code>verificador-go</code> (<a href="https://aaramirez.github.io/go/verificador-go.zip" target="_blank" rel="noopener">verificador-go.zip</a>): descomprímelo y abre dos terminales en su carpeta. Si no tienes Go, instálalo desde https://go.dev/dl/ (en Windows, <code>winget install GoLang.Go</code>; en macOS, <code>brew install go</code>). En la primera terminal deja corriendo el simulador (se detiene con Ctrl+C):</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go run ./cmd/simulador</code><button type="button" class="copiar">Copiar</button></div></div></div><p>En la segunda, desde la raíz del proyecto:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go run ./cap03-errores-como-valores/leer</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap03-errores-como-valores/leer no-existe.txt</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap03-errores-como-valores/errores</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Con el simulador en marcha, mira cómo <code>errores</code> clasifica a <code>envios</code> (responde, pero enfermo) y a <code>notificaciones</code> (tardó demasiado), y lee la primera línea del resumen del final: las tres capas de contexto.</span></li><li><span>Detén el simulador con Ctrl+C en la primera terminal y vuelve a correr <code>go run ./cap03-errores-como-valores/errores</code>.</span></li><li><span>Corre las pruebas del paquete, que no necesitan el simulador:</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go test ./cap03-errores-como-valores/...</code><button type="button" class="copiar">Copiar</button></div></div></div><p><b>Qué observar:</b> con el simulador, <code>pedidos</code>, <code>pagos</code> e <code>inventario</code> salen «en pie», <code>envios</code> sale «responde, pero enfermo (estado 503)» y <code>notificaciones</code>, «tardó demasiado: se acabó el plazo» (el programa espera 500 ms; el servicio tarda 900). El resumen imprime <code>arrancar el verificador: revisar los servicios: comprobar envios: el servicio respondió 503</code> y, en la línea siguiente, el error de <code>notificaciones</code>. Sin el simulador, <b>todos</b> salen «caído: nadie atiende esa dirección» y la línea de detalle muestra el error original, con el texto de tu sistema operativo, dentro de <code>comprobar pedidos: …</code>. Con <code>no-existe.txt</code>, el error trae la frase <code>leer la lista de servicios:</code> agregada por <code>servicios.Leer</code> y el programa reconoce que el archivo no existe con <code>errors.Is(err, fs.ErrNotExist)</code>, sin comparar texto. Las milésimas varían de una corrida a otra.</p></div></section>
+<section><h2><code>defer</code>: limpiar pase lo que pase</h2><div class="prose"><p>Casi toda operación que puede fallar abre algo que hay que cerrar: un archivo, una conexión, un candado. El problema es que una función con tres puntos de salida (<code>return</code> en el medio, <code>return</code> de un error, <code>return</code> final) tendría que repetir el cierre tres veces, y olvidar una sola deja el recurso abierto. Go lo resuelve con <b><code>defer</code></b> (<i>defer</i>, aplazar): se escribe junto a la apertura, y la llamada aplazada se ejecuta cuando la función <b>termina</b>, salga por donde salga.</p></div><div class="analogia"><b>Imagínalo así</b><p>Abrir una tienda y cerrarla son pasos en espejo. Por la mañana subes la persiana, enciendes la luz y abres la caja. Por la noche deshaces todo <b>al revés</b>: cierras la caja, apagas la luz y bajas la persiana, porque la persiana fue lo primero que hiciste y tiene que ser lo último que deshagas. <code>defer</code> es anotar el paso de cierre en una lista <b>en el mismo momento</b> en que haces el de apertura, para no olvidarlo; al salir de la función, Go lee la lista de abajo hacia arriba.</p></div><div class="prose"><p>El uso de siempre es una línea después de abrir:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">f, err := os.Open(ruta)</span>
+<span class="ln">if err != nil {</span>
+<span class="ln">	return nil, err</span>
+<span class="ln">}</span>
+<span class="ln">defer f.Close() // se ejecuta al salir de la función, por cualquier return</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Hay cuatro reglas, y las cuatro caben en un dibujo:</p><ol class="steps"><li><span><b>Los <code>defer</code> se apilan</b>: la última llamada aplazada es la primera que se ejecuta (<i>último en entrar, primero en salir</i>).</span></li><li><span><b>Corren siempre</b> al salir de la función: por un <code>return</code>, por llegar al final y también si hay un <code>panic</code> (la sección siguiente).</span></li><li><span><b>Los argumentos se evalúan al aplazar</b>, no al ejecutar: <code>defer fmt.Println(n)</code> con <code>n = 1</code> imprimirá 1 aunque <code>n</code> valga 2 cuando la función termine.</span></li><li><span><b>Un <code>defer</code> dentro de un bucle</b> se apila en cada vuelta, pero no corre hasta que termine la <b>función</b>, no la vuelta: abrir mil archivos en un bucle con <code>defer f.Close()</code> los mantiene todos abiertos hasta el final. Para eso se mueve el cuerpo del bucle a una función propia.</span></li></ol></div><figure class="fig fig-flujo" id="03-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 400" style="min-width:740px" role="img" aria-label="La pila de defer. A la izquierda, una función que ejecuta su cuerpo y apila tres defer en este orden: cerrar el archivo, soltar el candado, registrar la salida. En el centro, la pila crece: cada defer se apila encima del anterior. A la derecha, al salir de la función, por return o por pánico, se sacan de la cima hacia abajo: primero registrar la salida, luego soltar el candado y al final cerrar el archivo, en el orden inverso al que se apilaron.">
+<defs><marker id="f03d4-m-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="24" class="t t-b" text-anchor="start">La función</text>
+<rect x="20" y="36" width="310" height="190" rx="10" class="caja" />
+<text x="34" y="62" class="t t-xs t-mono" text-anchor="start">f, _ := os.Open(ruta)</text>
+<text x="34" y="86" class="t t-xs t-mono k-sis" text-anchor="start">defer f.Close()          // 1</text>
+<text x="34" y="110" class="t t-xs t-mono" text-anchor="start">mu.Lock()</text>
+<text x="34" y="134" class="t t-xs t-mono k-sis" text-anchor="start">defer mu.Unlock()        // 2</text>
+<text x="34" y="158" class="t t-xs t-mono k-sis" text-anchor="start">defer log.Println("salgo")  // 3</text>
+<text x="34" y="182" class="t t-xs t-mono" text-anchor="start">…el trabajo…</text>
+<text x="34" y="206" class="t t-xs t-mono" text-anchor="start">return</text>
+<text x="350" y="24" class="t t-b" text-anchor="start">Al apilar (de arriba abajo)</text>
+<rect x="360" y="40" width="220" height="160" rx="6" class="caja" />
+<rect x="372" y="48" width="196" height="36" rx="8" class="c-fis" />
+<text x="470.0" y="70.0" class="t t-xs t-mono k-fis" text-anchor="middle">defer 3: log.Println</text>
+<rect x="372" y="92" width="196" height="36" rx="8" class="c-fis" />
+<text x="470.0" y="114.0" class="t t-xs t-mono k-fis" text-anchor="middle">defer 2: mu.Unlock()</text>
+<rect x="372" y="136" width="196" height="36" rx="8" class="c-fis" />
+<text x="470.0" y="158.0" class="t t-xs t-mono k-fis" text-anchor="middle">defer 1: f.Close()</text>
+<text x="470" y="218" class="t t-xs t-m" text-anchor="middle">cima: lo último que entró</text>
+<path d="M340 140L358 140" class="ln" marker-end="url(#f03d4-m-muted)"/>
+<text x="620" y="24" class="t t-b" text-anchor="start">Al salir de la función</text>
+<rect x="620" y="44" width="250" height="36" rx="8" class="c-enl" />
+<text x="745.0" y="66.0" class="t t-xs t-mono k-enl" text-anchor="middle">1.º  log.Println("salgo")</text>
+<rect x="620" y="92" width="250" height="36" rx="8" class="c-enl" />
+<text x="745.0" y="114.0" class="t t-xs t-mono k-enl" text-anchor="middle">2.º  mu.Unlock()</text>
+<rect x="620" y="140" width="250" height="36" rx="8" class="c-enl" />
+<text x="745.0" y="162.0" class="t t-xs t-mono k-enl" text-anchor="middle">3.º  f.Close()</text>
+<path d="M585 118L618 118" class="ln" marker-end="url(#f03d4-m-muted)"/>
+<text x="745" y="196" class="t t-s k-enl" text-anchor="middle">última en entrar, primera en salir</text>
+<rect x="20" y="252" width="860" height="128" rx="10" class="caja" />
+<text x="40" y="276" class="t t-b" text-anchor="start">Tres cosas que conviene recordar</text>
+<text x="40" y="300" class="t t-s" text-anchor="start">• Los defer corren al salir de la función, por cualquier return y también si hay un pánico.</text>
+<text x="40" y="324" class="t t-s" text-anchor="start">• Los argumentos de un defer se evalúan al apilar: defer fmt.Println(n) con n = 1 imprime 1 aunque n cambie después.</text>
+<text x="40" y="348" class="t t-s" text-anchor="start">• Un defer dentro de un bucle se apila en cada vuelta y no corre hasta que termina la función, no la vuelta.</text>
+</svg></div><figcaption><b>La pila de <code>defer</code>.</b> A la izquierda, una función que abre un archivo, toma un candado y registra su salida, aplazando el cierre de cada cosa. En el centro, la pila crece: cada <code>defer</code> queda encima del anterior. A la derecha, al salir de la función se sacan de la cima hacia abajo: primero se registra la salida, luego se suelta el candado y al final se cierra el archivo, el orden inverso al que se apilaron. Abajo, tres reglas para recordar.</figcaption></figure><div class="prose"><p>Un <code>defer</code> puede además <b>mirar y cambiar</b> los valores de retorno con nombre de la función. Es la forma de agregar contexto a un error en un solo lugar, o de no perder el error de un <code>Close()</code>. Así lo hace <code>apilar</code> en el proyecto:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func leer(ruta string) (n int, err error) {</span>
+<span class="ln">	f, err := os.Open(ruta)</span>
+<span class="ln">	if err != nil {</span>
+<span class="ln">		return 0, err</span>
+<span class="ln">	}</span>
+<span class="ln">	defer func() {</span>
+<span class="ln">		cierre := f.Close()</span>
+<span class="ln">		err = errors.Join(err, cierre) // si Close falla, no se pierde: se junta con el error de leer</span>
+<span class="ln">	}()</span>
+<span class="ln">	datos := make([]byte, 64)</span>
+<span class="ln">	n, err = f.Read(datos)</span>
+<span class="ln">	return n, err</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Un cuidado: <code>os.Exit</code> (y <code>log.Fatal</code>, que lo llama) termina el programa <b>sin</b> correr los <code>defer</code> pendientes. Y una nota de costo: antes de Go 1.14, <code>defer</code> tenía un costo medible; desde Go 1.14 es casi gratis, así que no hay razón para evitarlo en código normal.</p></div><div class="lab" id="03-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>El orden de los defer: apila llamadas y mira en qué orden se ejecutan al salir</h3></div><p class="hint">Apila hasta seis <code>defer</code> (los botones de la izquierda), elige cómo sale la función (<code>return</code>, un error o un <code>panic</code>) y recorre el programa con Paso o Iniciar. La pila muestra cada <code>defer</code> que entra y sale; la consola, lo que imprime. Los resultados se comprobaron contra la ejecución real con Go 1.27.5 en once combinaciones. Pruébalo así: apila tres <code>defer</code>, deja <code>return</code> y mira el orden inverso; cambia a <code>panic</code> y mira que corren igual; agrega el <code>defer</code> con <code>recover()</code> en el medio y mira qué cambia.</p><style>
+[id="03-lab-2"] .g3l2-rot{font:700 .7rem var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:6px}
+[id="03-lab-2"] .g3l2-ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+[id="03-lab-2"] .g3l2-ctl button{font-family:var(--f-mono);font-size:.74rem;font-variant-ligatures:none;text-align:left}
+[id="03-lab-2"] .g3l2-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:12px;align-items:start}
+[id="03-lab-2"] .g3l2-cod{font:500 .76rem/1.6 var(--f-mono);font-variant-ligatures:none;background:var(--paper);border-radius:8px;padding:10px 12px;margin:0;overflow-x:auto;white-space:pre}
+[id="03-lab-2"] .g3l2-cod .g3l2-m{color:var(--muted)}
+[id="03-lab-2"] .g3l2-cod .g3l2-act{background:var(--accent-soft);border-radius:4px}
+[id="03-lab-2"] .g3l2-pila{list-style:none;margin:0;padding:8px;min-height:11.5em;background:var(--card);border:1px solid var(--line);border-radius:8px;display:flex;flex-direction:column;justify-content:flex-end;gap:6px}
+[id="03-lab-2"] .g3l2-pila li{font:500 .76rem var(--f-mono);font-variant-ligatures:none;border:1.5px solid var(--accent);background:var(--accent-soft);border-radius:7px;padding:6px 9px}
+[id="03-lab-2"] .g3l2-pila li.g3l2-sale{border-color:var(--good);background:var(--good-soft)}
+[id="03-lab-2"] .g3l2-pila .g3l2-vacia{border:none;background:none;color:var(--muted);font-family:var(--f-display);padding:0 2px}
+[id="03-lab-2"] .g3l2-cons{font:500 .76rem/1.55 var(--f-mono);font-variant-ligatures:none;background:var(--ink);color:var(--paper);border-radius:8px;padding:8px 12px;margin:0;min-height:11.5em;white-space:pre-wrap;overflow-wrap:anywhere}
+[id="03-lab-2"] .g3l2-cons .g3l2-nl{color:var(--accent-soft);font-weight:700}
+[id="03-lab-2"] .g3l2-cons .g3l2-pa{color:var(--warm-soft);font-weight:700}
+[id="03-lab-2"] .readout.texto{display:block;line-height:1.55}
+</style>
+
+<div class="g3l2-ctl">
+  <div><span class="g3l2-rot">1. Apila defer (en este orden)</span>
+    <div class="btns" id="g3l2-add" role="group" aria-label="Agregar un defer">
+      <button type="button" data-k="A">+ defer f.Close()</button>
+      <button type="button" data-k="B">+ defer mu.Unlock()</button>
+      <button type="button" data-k="C">+ defer log.Println("salgo")</button>
+      <button type="button" data-k="D">+ defer resp.Body.Close()</button>
+      <button type="button" data-k="R">+ defer … recover() …</button>
+    </div>
+    <div class="btns" style="margin-top:8px"><button type="button" id="g3l2-quitar" style="font-family:var(--f-display)">Quitar el último</button><button type="button" id="g3l2-vaciar" style="font-family:var(--f-display)">Vaciar</button></div></div>
+  <div><span class="g3l2-rot">2. Cómo sale la función</span>
+    <div class="btns" id="g3l2-modo" role="group" aria-label="Cómo sale la función">
+      <button type="button" data-k="return" aria-pressed="true">return (sin error)</button>
+      <button type="button" data-k="error" aria-pressed="false">return con un error</button>
+      <button type="button" data-k="panic" aria-pressed="false">panic</button>
+    </div>
+    <span class="g3l2-rot" style="margin-top:10px">3. Recorrido</span>
+    <div class="btns">
+      <button type="button" id="g3l2-paso" style="font-family:var(--f-display)">Paso</button>
+      <button type="button" id="g3l2-play" aria-pressed="false" style="font-family:var(--f-display)">Iniciar</button>
+      <button type="button" id="g3l2-rein" style="font-family:var(--f-display)">Reiniciar</button>
+    </div>
+    <label style="display:block;margin-top:8px">Velocidad
+      <select id="g3l2-vel" aria-label="Velocidad de la animación"><option value="1700">Lenta</option><option value="1050" selected>Normal</option><option value="500">Rápida</option></select></label></div>
+</div>
+
+<div class="g3l2-grid">
+  <div><span class="g3l2-rot">La función</span><pre class="g3l2-cod" id="g3l2-cod" aria-label="Código de la función"></pre></div>
+  <div><span class="g3l2-rot">La pila de defer (arriba, la cima)</span><ul class="g3l2-pila" id="g3l2-pila" aria-label="Pila de defer"></ul></div>
+  <div><span class="g3l2-rot">Lo que imprime</span><pre class="g3l2-cons" id="g3l2-cons" aria-label="Consola"></pre></div>
+</div>
+<div class="readout texto" aria-live="polite"><span id="g3l2-out"></span></div></div><div class="practica"><div class="practica-title"><span class="tag">En el navegador</span><h3>El orden de los defer, en el Go Playground</h3></div><p>Vas a escribir una función con tres <code>defer</code> y a ver en qué orden se ejecutan. Abre https://go.dev/play/ (es público, gratuito y no pide registro), borra el código que trae y pega este:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">package main</span>
+<span class="ln"></span>
+<span class="ln">import "fmt"</span>
+<span class="ln"></span>
+<span class="ln">func cerrar() {</span>
+<span class="ln">	defer fmt.Println("3. cerrar la lista")</span>
+<span class="ln">	defer fmt.Println("2. soltar el candado")</span>
+<span class="ln">	defer fmt.Println("1. registrar la salida")</span>
+<span class="ln">	fmt.Println("cuerpo: hago el trabajo")</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">func main() {</span>
+<span class="ln">	cerrar()</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps"><li><span>Pulsa <b>Run</b> y lee la salida.</span></li><li><span>Cambia el orden de las tres líneas <code>defer</code> y vuelve a ejecutar.</span></li><li><span>Agrega <code>n := 1</code> antes de los <code>defer</code>, cambia el primero por <code>defer fmt.Println("n valía", n)</code>, escribe <code>n = 2</code> justo antes del <code>fmt.Println("cuerpo…")</code> y ejecuta.</span></li></ol><p><b>Qué observar:</b> el cuerpo se imprime primero y los <code>defer</code> salen en orden inverso al que se escribieron: la línea marcada con 1 aparece antes que la 2 y la 3, aunque esté escrita al final. Al reordenar, el orden de salida se reordena con ellas. En el tercer paso se imprime «n valía 1», porque el argumento se evaluó al aplazar, no al ejecutar. El Playground corre en un servidor de Google, así que no ve tus archivos ni tu red; para este ejercicio no hace falta.</p></div></section>
+<section><h2><code>panic</code> y <code>recover</code>: solo para lo que no debería pasar</h2><div class="prose"><p>Go también tiene algo que se parece a una excepción, pero es mucho más raro de ver: <b><code>panic</code></b> (<i>panic</i>, pánico). Un <code>panic</code> detiene la función actual, <b>deshace la pila</b> (<i>unwinds</i>, desenrolla) ejecutando los <code>defer</code> de cada función por la que pasa, y si llega a <code>main</code> sin que nadie lo detenga, el programa termina con un mensaje y un volcado de la pila de llamadas. Muchos <code>panic</code> los provoca el propio lenguaje, por un error del programador: salirse del rango de un slice, escribir en un mapa nulo, usar un puntero <code>nil</code> o afirmar un tipo equivocado.</p><p>La función <code>recover</code> (<i>recover</i>, recuperar) lo detiene. Solo funciona dentro de un <code>defer</code>, porque durante el pánico es el único código que corre, y devuelve el valor con que se llamó a <code>panic</code>. Así <code>panico/main.go</code> convierte un pánico en un error normal:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func seguro(f func()) (err error) {</span>
+<span class="ln">	defer func() {</span>
+<span class="ln">		if r := recover(); r != nil {</span>
+<span class="ln">			err = fmt.Errorf("pánico recuperado: %v", r)</span>
+<span class="ln">		}</span>
+<span class="ln">	}()</span>
+<span class="ln">	f()</span>
+<span class="ln">	return nil</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div></div><figure class="fig fig-flujo" id="03-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 450" style="min-width:740px" role="img" aria-label="Qué ocurre con un panic y cuándo usarlo. A la izquierda, la pila de llamadas: main llama a seguro, seguro llama a tercero y tercero se sale del rango de la lista y provoca un panic. El pánico sube por la pila ejecutando los defer de cada función; el defer de seguro llama a recover, que lo detiene y lo convierte en un error normal, y el programa sigue. Sin recover, el pánico llega hasta main y el programa termina con un volcado de la pila. A la derecha, la regla: lo que puede pasar en un día normal (red, archivo, entrada del usuario) es un error; lo que nunca debería pasar (un bug, un invariante roto) es un panic.">
+<defs><marker id="f03d5-m-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="f03d5-m-sis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-sis"/></marker><marker id="f03d5-m-sis2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-sis"/></marker><marker id="f03d5-k-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker></defs>
+<text x="20" y="24" class="t t-b" text-anchor="start">El pánico sube por la pila</text>
+<rect x="40" y="44" width="200" height="40" rx="8" class="c-red" />
+<text x="140.0" y="68.0" class="t t-s t-mono k-red" text-anchor="middle">main</text>
+<rect x="40" y="120" width="200" height="40" rx="8" class="c-red" />
+<text x="140.0" y="144.0" class="t t-xs t-mono k-red" text-anchor="middle">seguro(f)  defer + recover</text>
+<rect x="40" y="196" width="200" height="40" rx="8" class="c-red" />
+<text x="140.0" y="220.0" class="t t-xs t-mono k-red" text-anchor="middle">tercero(lista)</text>
+<rect x="40" y="272" width="200" height="40" rx="8" class="d-sis" />
+<text x="140.0" y="289.5" class="t t-xs t-mono k-sis" text-anchor="middle">lista[2]: fuera de rango</text>
+<text x="140.0" y="302.5" class="t t-xs t-mono" text-anchor="middle">panic</text>
+<path d="M140 84L140 120" class="ln" marker-end="url(#f03d5-m-muted)"/>
+<path d="M140 160L140 196" class="ln" marker-end="url(#f03d5-m-muted)"/>
+<path d="M140 236L140 272" class="ln" marker-end="url(#f03d5-m-muted)"/>
+<path d="M250 292C300 292 300 216 250 216" class="ln s-warm" marker-end="url(#f03d5-m-sis)"/>
+<text x="296" y="250" class="t t-xs k-sis" text-anchor="start">el pánico sube y</text>
+<text x="296" y="264" class="t t-xs k-sis" text-anchor="start">corre los defer</text>
+<path d="M250 216C300 216 300 140 250 140" class="ln s-warm" marker-end="url(#f03d5-m-sis2)"/>
+<rect x="330" y="112" width="200" height="56" rx="8" class="c-enl" />
+<text x="430.0" y="137.0" class="t t-xs t-mono k-enl" text-anchor="middle">recover() lo detiene</text>
+<text x="430.0" y="151.0" class="t t-xs t-mono" text-anchor="middle">y devuelve un error</text>
+<path d="M250 140L328 140" class="ln" marker-end="url(#f03d5-k-enl)"/>
+<text x="430" y="190" class="t t-s k-enl" text-anchor="middle">el programa sigue</text>
+<rect x="330" y="292" width="210" height="50" rx="8" class="caja" stroke-dasharray="5 4"/>
+<text x="435.0" y="314.0" class="t t-xs t-mono" text-anchor="middle">sin recover: sigue hasta</text>
+<text x="435.0" y="328.0" class="t t-xs t-mono" text-anchor="middle">main y el programa muere</text>
+<text x="435" y="358" class="t t-xs t-m" text-anchor="middle">exit status 2 + goroutine 1 [running]</text>
+<text x="560" y="24" class="t t-b" text-anchor="start">¿Error o panic?</text>
+<rect x="560" y="44" width="320" height="130" rx="8" class="c-enl" />
+<text x="720.0" y="77.0" class="t t-xs k-enl" text-anchor="middle">error (lo normal)</text>
+<text x="720.0" y="113.0" class="t t-xs" text-anchor="middle">la red cae, el archivo no existe,</text>
+<text x="720.0" y="131.0" class="t t-xs" text-anchor="middle">el usuario escribe algo raro, el 503:</text>
+<text x="720.0" y="149.0" class="t t-xs" text-anchor="middle">pasa en un día normal → se devuelve</text>
+<rect x="560" y="190" width="320" height="130" rx="8" class="d-sis" />
+<text x="720.0" y="223.0" class="t t-xs k-sis" text-anchor="middle">panic (lo que no debería pasar)</text>
+<text x="720.0" y="259.0" class="t t-xs" text-anchor="middle">un bug del programador, un índice</text>
+<text x="720.0" y="277.0" class="t t-xs" text-anchor="middle">fuera de rango, algo «imposible»:</text>
+<text x="720.0" y="295.0" class="t t-xs" text-anchor="middle">no hay forma sensata de seguir</text>
+<rect x="20" y="374" width="860" height="62" rx="10" class="caja" />
+<text x="40" y="398" class="t t-s" text-anchor="start">Un servidor HTTP recupera el pánico de cada petición (net/http lo hace por ti) para que una petición rota no tumbe a las demás.</text>
+<text x="40" y="420" class="t t-s" text-anchor="start">En tu propio código, casi nunca escribes recover: devuelves un error.</text>
+</svg></div><figcaption><b>Qué ocurre con un <code>panic</code> y cuándo usarlo.</b> A la izquierda, la pila de llamadas: <code>main</code> llama a <code>seguro</code>, <code>seguro</code> llama a <code>tercero</code> y <code>tercero</code> se sale del rango de la lista. El pánico sube por la pila corriendo los <code>defer</code>; el <code>defer</code> de <code>seguro</code> llama a <code>recover</code>, que lo detiene y lo convierte en un error, y el programa sigue. Sin <code>recover</code>, llega a <code>main</code> y el programa termina. A la derecha, la regla: lo que puede pasar un día normal (red, archivo, entrada del usuario) es un <b>error</b>; lo que nunca debería pasar (un bug, o un <b>invariante</b> roto: <i>invariant</i>, algo que el programa da por cierto siempre, como «esta lista tiene tres elementos») es un <code>panic</code>.</figcaption></figure><div class="prose"><p>La regla para escribir tu propio código cabe en una línea: <b>un error es lo que puede pasar; un <code>panic</code> es lo que no debería pasar</b>. Que un servicio no responda, que un archivo falte o que el usuario escriba algo raro son errores: se devuelven. Un índice fuera de rango en una lista que debía tener tres elementos es un bug: nada sensato se puede hacer salvo arreglarlo. Por eso las funciones del tipo <code>regexp.MustCompile</code> (<code>Must</code> por «debe»: pánico si falla) se reservan para datos escritos en el código, como una expresión regular fija: si está mal, el programa ni arranca.</p><p>Hay un uso legítimo de <code>recover</code> en el borde de un servidor, y el paquete <code>net/http</code> ya lo hace por ti: si el manejador de <b>una</b> petición entra en pánico, el servidor lo recupera, lo registra y cierra esa conexión, para que una petición rota no tumbe a todas las demás. El capítulo 10 construye un servicio así.</p><p>Lo que <b>no</b> se hace es usar <code>panic</code> y <code>recover</code> como <code>throw</code> y <code>catch</code>: eso trae de vuelta el problema que Go quiso evitar, un salto que nadie ve en el código. Si dentro de un paquete usas <code>panic</code> para salir de una recursión profunda, <code>recover</code> en la frontera del paquete y devuelve un <code>error</code>: quien lo use nunca debería ver un pánico cruzar.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Un pánico recuperado y uno sin recuperar</h3></div><p>Vas a correr los programas de <code>apilar</code> y <code>panico</code> y a quitarle a uno su <code>recover</code>. Desde la raíz del proyecto <code>verificador-go</code> (el simulador no hace falta):</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go run ./cap03-errores-como-valores/apilar</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap03-errores-como-valores/panico</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En <code>cap03-errores-como-valores/panico/main.go</code>, busca el <code>fmt.Println("con una lista de un solo servicio:")</code> de <code>main</code> y agrega justo encima la línea <code>tercero(lista[:1])</code>, que llama a la función <b>sin</b> pasar por <code>seguro</code>.</span></li><li><span>Vuelve a correr <code>go run ./cap03-errores-como-valores/panico</code>.</span></li><li><span>Quita la línea que agregaste.</span></li></ol><p><b>Qué observar:</b> <code>apilar</code> imprime los <code>defer</code> en orden inverso (<code>defer 3</code>, <code>defer 2</code>, <code>defer 1</code>), la línea <code>n valía 1 al apilar</code> y cierra el archivo solo. <code>panico</code> imprime <code>error: &lt;nil&gt;</code> con la lista completa y, con una lista de un solo servicio, <code>error: pánico recuperado: runtime error: index out of range [2] with length 1</code>, y al final <code>el programa sigue vivo</code>. Con tu línea sin <code>seguro</code>, el programa imprime <code>panic: runtime error: index out of range [2] with length 1</code>, una pila que empieza con <code>goroutine 1 [running]:</code> (la <b>goroutine</b> principal, la tarea que ejecuta <code>main</code>, y su estado: en marcha) con los nombres <code>main.tercero</code> y <code>main.main</code> (con tus rutas) y termina con <code>exit status 2</code>; la frase «el programa sigue vivo» ya no aparece. Es la misma falla, con y sin <code>recover</code> en el camino.</p></div></section>
+<section><h2>Por qué Go eligió este camino</h2><div class="prose"><p>Los diseñadores de Go no pasaron por alto las excepciones: las rechazaron. La FAQ (<i>Frequently Asked Questions</i>, preguntas frecuentes) oficial del lenguaje lo explica así: acoplar las excepciones a una estructura de control, como <code>try-catch-finally</code>, produce código enrevesado y <b>anima a etiquetar como excepcionales demasiados errores ordinarios</b>, como no poder abrir un archivo. Go prefiere que el error común se vea en el flujo normal del programa, con valores de retorno múltiples y un tipo de error estándar, y que <code>panic</code> y <code>recover</code> queden para las condiciones realmente excepcionales.</p><p>Esa elección tiene un precio, y el curso no lo esconde: el famoso <code>if err != nil</code> se repite mucho. Durante años se propuso una sintaxis más corta (algo parecido a un <code>try</code> o a un operador <code>?</code>), y en 2025 el equipo de Go decidió dejar de buscar una solución <b>sintáctica</b> al problema, porque ninguna propuesta atrajo apoyo suficiente y ni siquiera hay acuerdo en que el problema exista como tal. La ganancia de este estilo es otra: el camino de un error siempre es visible, y lo que hace cada capa con él, también.</p><p>Que el error sea un valor ordinario permite además <b>programar con errores</b>. Rob Pike lo mostró en «Errors are values» (2015) con un ejemplo que está dentro del proyecto: <code>bufio.Scanner</code>, el lector de la biblioteca estándar que recorre un texto línea por línea. Un bucle <code>for sc.Scan()</code> no revisa un error en cada vuelta: el escáner lo guarda dentro y se consulta <b>una vez</b>, al final, con <code>sc.Err()</code>. Es lo que hace <code>servicios.Leer</code>, el mismo que ya viste. Si el error es un valor, se puede guardar, acumular (<code>errors.Join</code>) o esconder dentro de un objeto, y el código queda más corto sin esconder nada.</p><p>Una comparación para quien llega de otro lenguaje. Python y JavaScript usan excepciones: el aviso salta y alguien lo atrapa, y el costo es que mirando una función no sabes si puede lanzar algo ni dónde. Rust, un lenguaje más reciente, eligió otra versión de «el error es un valor»: un tipo <code>Result</code> que el compilador te obliga a abrir, con el operador <code>?</code> para propagarlo (el curso de <a href="https://aaramirez.github.io/rust/temario.html" target="_blank" rel="noopener">Rust</a> está en preparación). Go se queda a mitad de camino: devuelve el valor, pero no te obliga a mirarlo. La comparación completa entre excepciones y el patrón <i>Result</i> está en <a href="https://aaramirez.github.io/desarrollo-de-aplicaciones/07-manejo-de-errores.html" target="_blank" rel="noopener">Ingeniería de software, capítulo 7</a>.</p></div><div class="ml"><b>En la práctica</b><p>En un programa en Go de producción se reconoce de lejos un buen manejo de errores por tres rasgos. Cada error que sube lleva una frase de contexto que dice <b>qué se intentaba</b> («comprobar envios: …»), no solo qué falló. Los errores que el resto del programa necesita distinguir son tipos propios o centinelas que se revisan con <code>errors.As</code> y <code>errors.Is</code>, nunca comparando texto. Y los errores se tratan <b>una vez</b>: o se registran o se devuelven, no las dos cosas, porque cada capa que registra y devuelve duplica el mensaje en los registros. Los linters del ecosistema (analizadores que leen el código sin ejecutarlo), como <code>errcheck</code> (busca errores ignorados) y <code>staticcheck</code> (busca fallas y malos usos), avisan cuando se ignora un error sin querer; son herramientas del capítulo 9.</p></div></section>
+<section><h2>Lo que te llevas</h2><div class="prose"><p><b>Tratar el error en el lugar donde ocurre, con contexto añadido en cada capa.</b> El problema era que Gonzalo necesitaba distinguir tres fallas del verificador (caído, lento y enfermo), y la respuesta es que en Go el error es un <b>valor</b>. Una función lo devuelve como último resultado; quien llama lo revisa con <code>if err != nil</code> y decide. El tipo <code>error</code> es una interfaz de un solo método, <code>Error() string</code>, así que cualquier tipo, como <code>ErrServicio</code>, puede serlo y llevar datos. Cada capa lo envuelve con <code>fmt.Errorf</code> y <code>%w</code> para añadir contexto sin perder el original, y quien lo recibe lo pregunta con <code>errors.Is</code> (¿es este error?) y <code>errors.As</code> (¿es de este tipo?). <code>defer</code> garantiza la limpieza al salir, en orden inverso, aun con un <code>panic</code>, y <code>panic</code> con <code>recover</code> se reserva para lo que no debería pasar. Es un camino más largo de escribir y más corto de entender. En el capítulo siguiente, las interfaces como <code>error</code> se explican por dentro, con <code>io.Reader</code>, <code>io.Writer</code> y los genéricos.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué necesita un tipo para ser un <code>error</code>?</summary><p>Tener un método <code>Error() string</code>. No declara nada más: cualquier tipo con ese método cumple la interfaz <code>error</code>.</p></details><details><summary>¿Qué diferencia hay entre <code>%w</code> y <code>%v</code> en <code>fmt.Errorf</code>?</summary><p><code>%w</code> envuelve al error original dentro del nuevo, así que <code>errors.Is</code> y <code>errors.As</code> pueden encontrarlo; <code>%v</code> solo copia su texto y la cadena se corta.</p></details><details><summary>¿Cuándo usas <code>errors.Is</code> y cuándo <code>errors.As</code>?</summary><p><code>errors.Is</code> pregunta si en la cadena hay <b>un error concreto</b> (un centinela como <code>fs.ErrNotExist</code>); <code>errors.As</code> pregunta si hay un error <b>de un tipo</b> y lo deja en una variable para leer sus campos.</p></details><details><summary>Un <code>defer</code> se escribió primero y otro después: ¿cuál se ejecuta antes al salir de la función?</summary><p>El que se escribió después: los <code>defer</code> forman una pila y salen del último al primero.</p></details><details><summary>¿Por qué <code>defer fmt.Println(n)</code> imprime el valor que <code>n</code> tenía al aplazar y no el de cuando la función termina?</summary><p>Porque los argumentos de una llamada aplazada se evalúan en el momento del <code>defer</code>, no cuando se ejecuta.</p></details><details><summary>¿Cuándo se usa <code>panic</code> en vez de devolver un error?</summary><p>Solo para lo que no debería ocurrir (un bug, un invariante roto). Lo que puede pasar un día normal, como un servicio caído o un archivo que falta, se devuelve como error.</p></details><details><summary>¿Qué hace <code>recover</code> y dónde funciona?</summary><p>Detiene un pánico y devuelve el valor con que se llamó a <code>panic</code>; solo funciona dentro de una función aplazada con <code>defer</code>.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>Un tipo de error puede tener un método <code>Is(objetivo error) bool</code> propio: ¿para qué sirve y en qué casos conviene definirlo?<small>Pista: busca «errors.Is custom Is method Go».</small></li><li>¿Qué es <code>runtime.Error</code> y qué errores de ejecución lo cumplen?<small>Pista: busca «runtime.Error interface Go».</small></li><li>Los errores de Go no traen la pila de llamadas, como sí las excepciones de Python o Java. ¿Cómo se consigue un rastro del origen de un error, y qué paquetes lo ofrecen?<small>Pista: busca «Go error stack trace wrapping».</small></li><li>¿En qué casos es razonable usar <code>log.Fatal</code> y en cuáles es mejor devolver el error hasta <code>main</code>?<small>Pista: busca «when to use log.Fatal Go».</small></li><li>Un manejador de <code>net/http</code> puede abortar a propósito una respuesta con <code>panic(http.ErrAbortHandler)</code>: ¿para qué sirve y qué hace distinto el servidor con ese valor?<small>Pista: busca «http.ErrAbortHandler».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://go.dev/blog/errors-are-values" target="_blank" rel="noopener">Errors are values <small>Rob Pike, 12 de enero de 2015, en el blog oficial de Go: el escáner que guarda su error y otras formas de programar con errores, en inglés</small></a><a class="vid" href="https://go.dev/blog/go1.13-errors" target="_blank" rel="noopener">Working with Errors in Go 1.13 <small>Damien Neil y Jonathan Amsterdam, 17 de octubre de 2019: <code>%w</code>, <code>errors.Is</code> y <code>errors.As</code> con sus razones de diseño, en inglés</small></a><a class="vid" href="https://go.dev/blog/defer-panic-and-recover" target="_blank" rel="noopener">Defer, Panic, and Recover <small>Andrew Gerrand, 4 de agosto de 2010: las tres reglas de <code>defer</code> y el uso de <code>recover</code>, en inglés</small></a><a class="vid" href="https://go.dev/doc/faq#exceptions" target="_blank" rel="noopener">Why does Go not have exceptions? <small>la respuesta oficial de la FAQ del lenguaje, en inglés</small></a><a class="vid" href="https://pkg.go.dev/errors" target="_blank" rel="noopener">Paquete errors <small>la documentación de <code>errors.Is</code>, <code>errors.As</code>, <code>errors.Join</code> y <code>errors.AsType</code>, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="03-lab-1"]');
+  const $=s=>raiz.querySelector(s);
+  // Los cuatro errores de fondo (texto de Linux y macOS; en Windows cambia el texto del sistema, no la cadena)
+  const BASES={
+    '503':{txt:'el servicio respondió 503',caja:['*ErrServicio','estado 503'],coincide:2},
+    'archivo':{txt:'open servicios.txt: no such file or directory',caja:['*fs.PathError','no existe'],coincide:0},
+    'rechazada':{txt:'Get "http://127.0.0.1:8203/salud/lista": dial tcp 127.0.0.1:8203: connect: connection refused',caja:['*url.Error →','*net.OpError'],coincide:3},
+    'plazo':{txt:'Get "http://127.0.0.1:8203/salud/lista": context deadline exceeded (Client.Timeout exceeded while awaiting headers)',caja:['*url.Error →','DeadlineExceeded'],coincide:1}};
+  const PREG=['errors.Is(err, fs.ErrNotExist)','errors.Is(err, context.DeadlineExceeded)','errors.As(err, &enfermo)','errors.As(err, &op)'];
+  const CAPAS=[{n:['arrancar el','verificador'],t:'arrancar el verificador'},{n:['revisar los','servicios'],t:'revisar los servicios'},{n:['comprobar','envios'],t:'comprobar envios'}];
+  let base='503',verbos={c1:'w',c2:'w',c3:'w'},preg=2,k=0,pasos=[],corriendo=false,ultimo=0,acum=0,intervalo=1100;
+  const NS='http://www.w3.org/2000/svg';
+  function el(tipo,attrs,texto){const e=document.createElementNS(NS,tipo);for(const a in attrs)e.setAttribute(a,attrs[a]);if(texto!==undefined)e.textContent=texto;return e;}
+  const V=()=>[verbos.c3,verbos.c2,verbos.c1]; // de afuera hacia adentro
+  function armar(){
+    // Cada paso: en qué nodo estamos y qué pasó. Nodos: 0 capa 3, 1 capa 2, 2 capa 1, 3 error de fondo.
+    const v=V(),B=BASES[base],q=PREG[preg],lista=[];
+    lista.push({nodo:0,estado:'mira',texto:'Empieza el recorrido: '+q+' mira primero el error de arriba, el que devolvió la capa 3.'});
+    for(let i=0;i<3;i++){
+      lista.push({nodo:i,estado:'noes',texto:'La capa '+(3-i)+' ('+CAPAS[i].t+') es un error que solo agrega texto: no es lo que se busca.'});
+      if(v[i]==='w'){
+        lista.push({nodo:i+1,estado:'baja',texto:'Esa capa se hizo con %w: tiene Unwrap(), y el recorrido baja un nivel.'});
+      }else{
+        lista.push({nodo:i,estado:'corte',texto:'Esa capa se hizo con %v: copió el texto del error de abajo, pero no lo guardó. No hay Unwrap(): la cadena se corta aquí.'});
+        return {lista:lista,res:false,corte:i};
+      }
+    }
+    const ok=B.coincide===preg;
+    lista.push({nodo:3,estado:ok?'hallado':'sin',texto:ok?'El error de fondo es el que se buscaba: '+q+' devuelve true.':'Llegó al error de fondo y no es el que se buscaba: '+q+' devuelve false.'});
+    return {lista:lista,res:ok,corte:-1};
+  }
+  let plan=armar();
+  function pintar(){
+    plan=plan||armar();
+    const B=BASES[base],v=V(),paso=plan.lista[k],ultimoPaso=k>=plan.lista.length-1;
+    $('#g3l1-msg').textContent=CAPAS.map(c=>c.t+': ').join('')+B.txt;
+    const svg=$('#g3l1-svg');svg.textContent='';
+    const X=[10,170,330,490],W=130,Y=70,H=70;
+    const vistos=new Set();
+    for(let i=0;i<=k;i++)if(plan.lista[i].estado==='noes')vistos.add(plan.lista[i].nodo);
+    for(let i=0;i<4;i++){
+      let cls='g3l1-n'+(i===3?' g3l1-base':'');
+      if(paso.nodo===i)cls+=paso.estado==='hallado'?' g3l1-ok':(paso.estado==='sin'?' g3l1-aqui':' g3l1-aqui');
+      else if(vistos.has(i))cls+=' g3l1-visto';
+      if(plan.corte>=0&&i>plan.corte&&k>=plan.lista.length-1)cls+=' g3l1-sin';
+      svg.appendChild(el('rect',{x:X[i],y:Y,width:W,height:H,rx:10,class:cls}));
+      const t=i<3?CAPAS[i].n:BASES[base].caja;
+      svg.appendChild(el('text',{x:X[i]+W/2,y:Y+H/2-3,'text-anchor':'middle'},t[0]));
+      svg.appendChild(el('text',{x:X[i]+W/2,y:Y+H/2+14,'text-anchor':'middle'},t[1]));
+      svg.appendChild(el('text',{x:X[i]+W/2,y:Y-10,'text-anchor':'middle',class:'g3l1-m'},i<3?'capa '+(3-i):'error de fondo'));
+    }
+    for(let i=0;i<3;i++){
+      const x1=X[i]+W+2,x2=X[i+1]-2,w=v[i]==='w';
+      const cortada=(!w);
+      svg.appendChild(el('path',{d:'M'+x1+' '+(Y+H/2)+'L'+x2+' '+(Y+H/2),class:'g3l1-flecha '+(w?'g3l1-w':'g3l1-corte')}));
+      svg.appendChild(el('text',{x:(x1+x2)/2,y:Y+H/2-8,'text-anchor':'middle',class:'g3l1-verbo '+(w?'':'g3l1-v')},w?'%w':'%v'));
+      if(cortada){const cx=(x1+x2)/2,cy=Y+H/2;svg.appendChild(el('path',{d:'M'+(cx-5)+' '+(cy+4)+'L'+(cx+5)+' '+(cy+14)+'M'+(cx+5)+' '+(cy+4)+'L'+(cx-5)+' '+(cy+14),class:'g3l1-x'}));}
+    }
+    // Lupa sobre el nodo actual
+    const nx=X[paso.nodo]+W/2;
+    svg.appendChild(el('path',{d:'M'+nx+' '+(Y+H+10)+'L'+(nx-7)+' '+(Y+H+24)+'L'+(nx+7)+' '+(Y+H+24)+'Z',fill:'var(--accent)'}));
+    svg.appendChild(el('text',{x:nx,y:Y+H+42,'text-anchor':'middle',class:'g3l1-m'},'aquí está el recorrido'));
+    // Resultado de cada pregunta cuando termina
+    if(ultimoPaso){
+      svg.appendChild(el('text',{x:320,y:196,'text-anchor':'middle',class:plan.res?'g3l1-si':'g3l1-no'},PREG[preg]+' → '+(plan.res?'true':'false')));
+    }
+    let m='Paso '+(k+1)+' de '+plan.lista.length+'. '+paso.texto;
+    if(ultimoPaso){
+      if(plan.corte>=0)m+=' El texto del error sigue siendo el mismo, pero '+PREG[preg]+' ya no puede llegar al error de fondo.';
+      else if(plan.res)m+=' Las tres capas se hicieron con %w, así que main puede ver el error de fondo aunque le hayan puesto contexto encima.';
+      else m+=' Con la cadena entera, la pregunta es sobre otro tipo de error: cambia el error de fondo o la pregunta.';
+    }
+    $('#g3l1-out').textContent=m;
+    const pl=$('#g3l1-play');pl.textContent=corriendo?'Pausa':(ultimoPaso?'Terminó':'Iniciar');pl.setAttribute('aria-pressed',corriendo?'true':'false');pl.disabled=ultimoPaso&&!corriendo;
+    $('#g3l1-paso').disabled=ultimoPaso;
+  }
+  function avanzar(){if(k<plan.lista.length-1){k++;}if(k>=plan.lista.length-1)corriendo=false;pintar();}
+  function bucle(t){if(!corriendo)return;if(!ultimo)ultimo=t;acum+=t-ultimo;ultimo=t;if(acum>=intervalo){acum=0;avanzar();}if(corriendo)requestAnimationFrame(bucle);}
+  function reiniciar(){corriendo=false;k=0;plan=armar();pintar();}
+  function grupo(id,set){
+    $(id).addEventListener('click',ev=>{
+      const b=ev.target.closest('button');if(!b)return;
+      $(id).querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b?'true':'false'));
+      set(b.dataset.k);reiniciar();
+    });
+  }
+  grupo('#g3l1-base',x=>base=x);
+  grupo('#g3l1-c1',x=>verbos.c1=x);grupo('#g3l1-c2',x=>verbos.c2=x);grupo('#g3l1-c3',x=>verbos.c3=x);
+  grupo('#g3l1-preg',x=>preg=+x);
+  $('#g3l1-paso').addEventListener('click',()=>{corriendo=false;avanzar();});
+  $('#g3l1-play').addEventListener('click',()=>{if(corriendo){corriendo=false;pintar();}else if(k<plan.lista.length-1){corriendo=true;ultimo=0;acum=intervalo;pintar();requestAnimationFrame(bucle);}});
+  $('#g3l1-rein').addEventListener('click',reiniciar);
+  pintar();
+})();
+</script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="03-lab-2"]');
+  const $=s=>raiz.querySelector(s);
+  //SIM-INI
+  function simular(ds,modo){
+    // Lo que imprime la función tarea(): comprobado contra la ejecución real con Go 1.27.5.
+    const DESC={A:'cerrar la lista (f.Close)',B:'soltar el candado (mu.Unlock)',C:'registrar la salida (log.Println)',D:'cerrar la respuesta (resp.Body.Close)'};
+    const sal=['cuerpo: hago el trabajo'];
+    let panico=modo==='panic'?'el invariante se rompió':null,err=modo==='error'?'algo falló':null;
+    for(let i=ds.length-1;i>=0;i--){
+      const n=i+1;
+      if(ds[i]==='R'){
+        sal.push('defer '+n+': recover() devolvió '+(panico===null?'<nil>':panico));
+        if(panico!==null){err='recuperado: '+panico;panico=null;}
+      }else sal.push('defer '+n+': '+DESC[ds[i]]);
+    }
+    if(panico!==null){sal.push('panic: '+panico);sal.push('exit status 2');return {sal:sal,fin:'muere'};}
+    sal.push('main: tarea devolvió '+(err===null?'<nil>':err));
+    return {sal:sal,fin:'sigue'};
+  }
+  //SIM-FIN
+  const CODIGO={A:'f.Close()',B:'mu.Unlock()',C:'log.Println("salgo")',D:'resp.Body.Close()',R:'func() { recover() … }()'};
+  const CORTO={A:'f.Close()',B:'mu.Unlock()',C:'log.Println',D:'resp.Body.Close()',R:'recover()'};
+  const SALIDA={return:'return nil',error:'return errors.New("algo falló")',panic:'panic("el invariante se rompió")'};
+  let ds=['A','B','C'],modo='return',pasos=[],k=0,corriendo=false,ultimo=0,acum=0,intervalo=1050;
+  function armar(){
+    const r=simular(ds,modo),p=[],pila=[],n=ds.length;
+    let cons=[];
+    p.push({pila:[],cons:[],cod:-1,txt:'La función empieza. Cada defer que Go encuentra se apila; todavía no corre.',sale:-1});
+    ds.forEach((d,i)=>{pila.push((i+1)+': '+CORTO[d]);p.push({pila:pila.slice(),cons:[],cod:i,txt:'Go apila el defer '+(i+1)+' ('+CORTO[d]+'). Queda encima de los anteriores: será el primero en salir.',sale:-1});});
+    cons=[r.sal[0]];
+    p.push({pila:pila.slice(),cons:cons.slice(),cod:n,txt:'El cuerpo de la función hace su trabajo y lo imprime.',sale:-1});
+    const salida={return:'La función llega a su return: ahora corren los defer, de la cima hacia abajo.',error:'La función devuelve un error: ahora corren los defer, de la cima hacia abajo.',panic:'¡panic! El programa no sigue con la línea siguiente: Go empieza a deshacer la pila y corre los defer, de la cima hacia abajo.'}[modo];
+    p.push({pila:pila.slice(),cons:cons.slice(),cod:n+1,txt:salida,sale:-1});
+    let hayRecover=false;
+    for(let i=n-1;i>=0;i--){
+      cons.push(r.sal[1+(n-1-i)]);
+      const sacado=pila.pop();
+      let t='Sale el defer '+(i+1)+' ('+CORTO[ds[i]]+') y se ejecuta.';
+      if(ds[i]==='R'&&modo==='panic'){t+=' recover() atrapó el pánico: se detiene el desarme y la función devuelve un error normal. Los defer que faltan igual corren.';hayRecover=true;}
+      p.push({pila:pila.slice(),cons:cons.slice(),cod:n+1,txt:t,sale:i,saleTxt:sacado});
+    }
+    const resto=r.sal.slice(1+n);
+    resto.forEach(l=>cons.push(l));
+    let tf;
+    if(r.fin==='muere')tf='Ningún defer llamó a recover: el pánico siguió hasta main y el programa terminó con «exit status 2». Los defer corrieron antes de morir (por eso se cerró la lista y se soltó el candado), pero «main: …» no se imprimió.';
+    else if(modo==='panic')tf='main sigue vivo: el pánico se convirtió en el error «recuperado: …».';
+    else if(modo==='error')tf='La función devolvió su error y main lo recibe: los defer limpiaron antes de que main lo viera.';
+    else tf='La función terminó sin error y main sigue.';
+    if(!n)tf='No hay ningún defer: nada se limpia al salir. '+tf;
+    p.push({pila:[],cons:cons.slice(),cod:n+1,txt:tf,sale:-1,fin:r.fin});
+    return p;
+  }
+  function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+  function pintar(){
+    const s=pasos[k],ult=k>=pasos.length-1;
+    // Código
+    const L=['<span class="g3l2-m">func tarea() (err error) {</span>'];
+    ds.forEach((d,i)=>L.push('<span'+(s.cod===i?' class="g3l2-act"':'')+'>    defer '+esc(CODIGO[d])+'   <span class="g3l2-m">// '+(i+1)+'</span></span>'));
+    L.push('<span'+(s.cod===ds.length?' class="g3l2-act"':'')+'>    fmt.Println("cuerpo: hago el trabajo")</span>');
+    L.push('<span'+(s.cod===ds.length+1?' class="g3l2-act"':'')+'>    '+esc(SALIDA[modo])+'</span>');
+    L.push('<span class="g3l2-m">}</span>');
+    $('#g3l2-cod').innerHTML=L.join('\n');
+    // Pila
+    const ul=$('#g3l2-pila');ul.textContent='';
+    if(s.sale>=0){const li=document.createElement('li');li.className='g3l2-sale';li.textContent='ejecuta: '+s.saleTxt;ul.appendChild(li);}
+    s.pila.slice().reverse().forEach((t,i)=>{const li=document.createElement('li');li.textContent=t+(i===0?'   ← cima':'');ul.appendChild(li);});
+    if(!s.pila.length&&s.sale<0){const li=document.createElement('li');li.className='g3l2-vacia';li.textContent='(vacía)';ul.appendChild(li);}
+    // Consola
+    $('#g3l2-cons').innerHTML=s.cons.map(l=>{const e=esc(l);return /^(panic:|exit status)/.test(l)?'<span class="g3l2-pa">'+e+'</span>':(/^main:/.test(l)?'<span class="g3l2-nl">'+e+'</span>':e);}).join('\n');
+    $('#g3l2-out').textContent='Paso '+(k+1)+' de '+pasos.length+'. '+s.txt;
+    const pl=$('#g3l2-play');pl.textContent=corriendo?'Pausa':(ult?'Terminó':'Iniciar');pl.setAttribute('aria-pressed',corriendo?'true':'false');pl.disabled=ult&&!corriendo;
+    $('#g3l2-paso').disabled=ult;
+  }
+  function reiniciar(){corriendo=false;pasos=armar();k=0;pintar();}
+  function avanzar(){if(k<pasos.length-1)k++;if(k>=pasos.length-1)corriendo=false;pintar();}
+  function bucle(t){if(!corriendo)return;if(!ultimo)ultimo=t;acum+=t-ultimo;ultimo=t;if(acum>=intervalo){acum=0;avanzar();}if(corriendo)requestAnimationFrame(bucle);}
+  $('#g3l2-add').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;if(ds.length<6)ds.push(b.dataset.k);reiniciar();});
+  $('#g3l2-quitar').addEventListener('click',()=>{ds.pop();reiniciar();});
+  $('#g3l2-vaciar').addEventListener('click',()=>{ds=[];reiniciar();});
+  $('#g3l2-modo').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;$('#g3l2-modo').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b?'true':'false'));modo=b.dataset.k;reiniciar();});
+  $('#g3l2-paso').addEventListener('click',()=>{corriendo=false;avanzar();});
+  $('#g3l2-play').addEventListener('click',()=>{if(corriendo){corriendo=false;pintar();}else if(k<pasos.length-1){corriendo=true;ultimo=0;acum=intervalo;pintar();requestAnimationFrame(bucle);}});
+  $('#g3l2-rein').addEventListener('click',reiniciar);
+  $('#g3l2-vel').addEventListener('change',e=>{intervalo=+e.target.value;});
+  reiniciar();
+})();
+</script>
+</body>
+</html>

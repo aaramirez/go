@@ -4,7 +4,7 @@ Go, el lenguaje que Google diseñó para servicios de red e infraestructura: sim
 
 **Ver en línea:** https://aaramirez.github.io/go/
 
-Este repositorio solo tiene el sitio generado. El curso está en preparación: la tabla de contenido ya está publicada para revisión.
+Este repositorio solo tiene el sitio generado. Curso completo: 10 capítulos con laboratorios interactivos, diagramas y prácticas, y el proyecto de ejemplo [verificador-go.zip](https://aaramirez.github.io/go/verificador-go.zip).
 
 | # | Capítulo |
 |---|---|

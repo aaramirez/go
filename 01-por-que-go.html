@@ -1,0 +1,707 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Por qué Go · Go · Go</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Go, el lenguaje que Google diseñó para servicios de red e infraestructura: simple a propósito, con errores como valores, interfaces implícitas y concurrencia con goroutines y canales, explicada con animaciones.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="por-que-go">
+<header class="topbar"><a class="brand" href="index.html"><b>Go</b></a><span class="eyebrow">Curso visual e interactivo · Desarrollo de software</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 01 DE 10</span><h1>Por qué Google creó Go (2009)</h1><p class="lede">Go nació en una pizarra de Google en 2007. Según Rob Pike, mientras esperaba que compilara un programa grande de servidor, él, Robert Griesemer y Ken Thompson se pusieron a hablar de otro lenguaje. No quisieron un lenguaje con más ideas, sino uno con menos: que compilara en segundos, que cualquiera del equipo pudiera leer y que aprovechara los muchos núcleos de los servidores. Este capítulo cuenta de dónde salió, qué dejó fuera a propósito, qué prometió en 2012 y cómo se ve su primer programa. Lo vas a comprobar con el verificador de servicios de Tienda Ejemplo, en su primera versión.</p></header>
+<section><div class="prose"><p>Gonzalo Zambrano, ingeniero de plataforma de Tienda Ejemplo, tiene un problema pequeño y molesto: quiere saber en un segundo si los cinco servicios de la tienda (pedidos, pagos, inventario, envíos y notificaciones) están en pie. Hoy abre cinco pestañas del navegador. Va a escribir un <b>verificador de servicios</b> que lo haga por él, y lo va a escribir en Go. En este capítulo vemos por qué ese lenguaje es una buena elección para un programa así y quedan escritas dos cosas: el primer programa de cualquier lenguaje, un «hola», y la primera versión del verificador, que revisa los servicios de uno en uno y tarda unos 1,55 s. En el curso, esa cifra baja a unos 0,9 s cuando el programa aprenda concurrencia.</p><p>Si ya programas en Python, JavaScript o Java, casi todo lo que vas a ver tiene un equivalente que conoces. Lo que cambia es la actitud: Go es un lenguaje que renuncia a cosas.</p></div></section>
+<section><h2>El problema en Google: compilaciones lentas, código difícil de leer y servidores con muchos núcleos</h2><div class="prose"><p>En 2007 los servidores de Google se escribían sobre todo en C++, Java y Python. Rob Pike, uno de los creadores de Go, resumió los problemas en «Go at Google: Language Design in the Service of Software Engineering» (2012). Eran tres, y ninguno era «el lenguaje no puede hacer X»:</p><ol class="steps"><li><span><b>Compilar tardaba demasiado.</b> Un programa de servidor de Google, del que los ingenieros midieron en 2007 cuánto trabajo recibía el compilador, tardaba 45 minutos en compilarse con el sistema de compilación distribuida de entonces. Pike cuenta en «Less is exponentially more» (2012) que fue esa espera la que lo llevó a hablar con Griesemer y Thompson. Un <b>compilador</b> (<i>compiler</i>) es el programa que traduce el código que escribes a un <b>binario</b> (<i>binary</i>), el archivo ejecutable que corre la máquina. Esperar 45 minutos para ver el efecto de un cambio es lo contrario de programar.</span></li><li><span><b>El código era difícil de leer y de cambiar.</b> Los programas tenían decenas de millones de líneas, cientos o miles de personas los modificaban y se actualizaban todos los días. Cada lenguaje tenía muchas formas de hacer lo mismo, y entender el código de otro equipo costaba.</span></li><li><span><b>Los servidores tenían muchos núcleos y estaban en red.</b> Los procesadores habían dejado de ser más rápidos para ser más numerosos. Un servidor atiende a miles de clientes a la vez, y C++ y Java no tenían suficiente soporte de concurrencia en el lenguaje mismo (Pike: <i>lack sufficient concurrency support at the language level</i>). <b>Concurrencia</b> (<i>concurrency</i>) es tener varias tareas en curso al mismo tiempo; el capítulo 5 la explica.</span></li></ol></div><div class="analogia"><b>Imagínalo así</b><p>Imagina un recetario donde cada receta empieza con «primero lee todas las recetas que menciona esta», y cada una de esas lecturas también manda a leer otras. Para preparar un solo plato lees decenas de veces la misma receta de la masa. Así compilaba C++: cada archivo de código copia, sin leerlo con atención, los <b>archivos de cabecera</b> (<i>header files</i>) que menciona, y esos copian otros, así que el mismo texto se procesa una y otra vez.</p></div><div class="prose"><p>Pike da una medida: el programa de 2007 tenía unos dos mil archivos que, pegados, sumaban 4,2 MB de código. Cuando el compilador terminaba de expandir las cabeceras, le llegaban más de 8 GB: unos 2.000 bytes por cada byte escrito. Go atacó eso de raíz con tres decisiones.</p><ul><li><b>Las dependencias se declaran con <code>import</code> y deben usarse.</b> Si un archivo importa un paquete y no lo usa, el programa no compila (un error, no una advertencia). Así el árbol de dependencias nunca tiene aristas de sobra.</li><li><b>No hay ciclos.</b> El paquete A no puede importar a B si B importa a A. Esa regla simplifica mucho el trabajo del compilador.</li><li><b>Cada paquete se compila una vez, a un archivo objeto que ya trae los tipos de lo que importa.</b> Cuando compila A, lee el objeto de B, que contiene todo lo que A necesita saber de B y de C: no vuelve a leer el código de B ni el de C. Pike midió un programa grande de Google escrito en Go: el compilador lee unas 40 veces el tamaño de la fuente, contra las 2.000 de C++. Son cincuenta veces menos trabajo, que en sus palabras convierte los minutos en segundos.</li></ul></div><figure class="fig fig-comparacion" id="01-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 360" style="min-width:760px" role="img" aria-label="Dos formas de leer las dependencias. A la izquierda, C++ en 2007: un archivo .cc incluye cabeceras que incluyen otras cabeceras, y las repetidas se leen otra vez en cada rama; 2.000 archivos con 4,2 megabytes de fuente llegaban al compilador como más de 8 gigabytes y la compilación tardaba 45 minutos. A la derecha, Go: cada paquete se compila una vez a un archivo objeto que ya trae los tipos de sus dependencias; el paquete A solo abre el objeto de B, no el código de B ni el de C.">
+<defs><marker id="f01d1-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<rect x="10" y="10" width="430" height="310" rx="8" class="caja" />
+<rect x="460" y="10" width="430" height="310" rx="8" class="caja" />
+<text x="225" y="34" class="t t-b" text-anchor="middle">C++ (2007): cada archivo relee todo</text>
+<text x="675" y="34" class="t t-b" text-anchor="middle">Go: cada paquete se compila una vez</text>
+<rect x="155" y="50" width="140" height="30" rx="8" class="c-tra" />
+<text x="225.0" y="69.0" class="t t-s t-mono" text-anchor="middle">archivo.cc</text>
+<rect x="40" y="108" width="100" height="28" rx="8" class="c-apl" />
+<text x="90.0" y="126.0" class="t t-s t-mono" text-anchor="middle">a.h</text>
+<line x1="225" y1="80" x2="90" y2="108" class="ln" marker-end="url(#f01d1-a)"/>
+<rect x="170" y="108" width="100" height="28" rx="8" class="c-apl" />
+<text x="220.0" y="126.0" class="t t-s t-mono" text-anchor="middle">b.h</text>
+<line x1="225" y1="80" x2="220" y2="108" class="ln" marker-end="url(#f01d1-a)"/>
+<rect x="300" y="108" width="100" height="28" rx="8" class="c-apl" />
+<text x="350.0" y="126.0" class="t t-s t-mono" text-anchor="middle">c.h</text>
+<line x1="225" y1="80" x2="350" y2="108" class="ln" marker-end="url(#f01d1-a)"/>
+<rect x="30" y="166" width="58" height="26" rx="8" class="caja" />
+<text x="59.0" y="183.0" class="t t-s t-mono" text-anchor="middle">d.h</text>
+<line x1="90" y1="136" x2="59" y2="166" class="ln" marker-end="url(#f01d1-a)"/>
+<rect x="92" y="166" width="58" height="26" rx="8" class="caja" />
+<text x="121.0" y="183.0" class="t t-s t-mono" text-anchor="middle">e.h</text>
+<line x1="90" y1="136" x2="121" y2="166" class="ln" marker-end="url(#f01d1-a)"/>
+<rect x="160" y="166" width="58" height="26" rx="8" class="caja" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+<text x="189.0" y="183.0" class="t t-s t-mono" text-anchor="middle">d.h</text>
+<line x1="220" y1="136" x2="189" y2="166" class="ln" marker-end="url(#f01d1-a)"/>
+<rect x="222" y="166" width="58" height="26" rx="8" class="caja" />
+<text x="251.0" y="183.0" class="t t-s t-mono" text-anchor="middle">f.h</text>
+<line x1="220" y1="136" x2="251" y2="166" class="ln" marker-end="url(#f01d1-a)"/>
+<rect x="290" y="166" width="58" height="26" rx="8" class="caja" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+<text x="319.0" y="183.0" class="t t-s t-mono" text-anchor="middle">d.h</text>
+<line x1="350" y1="136" x2="319" y2="166" class="ln" marker-end="url(#f01d1-a)"/>
+<rect x="352" y="166" width="58" height="26" rx="8" class="caja" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+<text x="381.0" y="183.0" class="t t-s t-mono" text-anchor="middle">e.h</text>
+<line x1="350" y1="136" x2="381" y2="166" class="ln" marker-end="url(#f01d1-a)"/>
+<text x="225" y="212" class="t t-xs t-m" text-anchor="middle">en naranja: la misma cabecera, leída otra vez</text>
+<rect x="30" y="228" width="380" height="82" rx="8" class="caja" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+<text x="220.0" y="247.5" class="t t-s t-b" text-anchor="middle">2.000 archivos, 4,2 MB de fuente</text>
+<text x="220.0" y="264.5" class="t t-s" text-anchor="middle">→ más de 8 GB llegan al compilador</text>
+<text x="220.0" y="281.5" class="t t-s t-m" text-anchor="middle">(2.000 bytes por cada byte escrito)</text>
+<text x="220.0" y="298.5" class="t t-s t-b" text-anchor="middle">la compilación tardaba 45 minutos</text>
+<rect x="480" y="56" width="110" height="34" rx="8" class="c-apl" />
+<text x="535.0" y="77.0" class="t t-s t-mono t-b" text-anchor="middle">C</text>
+<rect x="620" y="56" width="110" height="34" rx="8" class="c-apl" />
+<text x="675.0" y="77.0" class="t t-s t-mono t-b" text-anchor="middle">B</text>
+<rect x="760" y="56" width="110" height="34" rx="8" class="c-apl" />
+<text x="815.0" y="77.0" class="t t-s t-mono t-b" text-anchor="middle">A</text>
+<line x1="590" y1="73" x2="620" y2="73" class="ln" marker-end="url(#f01d1-a)"/>
+<line x1="730" y1="73" x2="760" y2="73" class="ln" marker-end="url(#f01d1-a)"/>
+<text x="603" y="52" class="t t-xs t-m" text-anchor="middle">1.º</text>
+<text x="673" y="52" class="t t-xs t-m" text-anchor="middle">2.º</text>
+<text x="815" y="52" class="t t-xs t-m" text-anchor="middle">3.º</text>
+<text x="675" y="110" class="t t-xs t-m" text-anchor="middle">al compilar cada uno se escribe su objeto:</text>
+<rect x="480" y="120" width="110" height="44" rx="8" class="caja" />
+<text x="535.0" y="138.5" class="t t-s t-mono" text-anchor="middle">C.o</text>
+<text x="535.0" y="153.5" class="t t-xs t-m" text-anchor="middle">tipos de C</text>
+<rect x="620" y="120" width="110" height="44" rx="8" class="caja" />
+<text x="675.0" y="133.0" class="t t-s t-mono" text-anchor="middle">B.o</text>
+<text x="675.0" y="146.0" class="t t-xs t-m" text-anchor="middle">tipos de B y de</text>
+<text x="675.0" y="159.0" class="t t-xs t-m" text-anchor="middle">lo que use de C</text>
+<rect x="760" y="120" width="110" height="44" rx="8" class="caja" />
+<text x="815.0" y="138.5" class="t t-s t-mono" text-anchor="middle">A.o</text>
+<text x="815.0" y="153.5" class="t t-xs t-m" text-anchor="middle">el programa</text>
+<line x1="675" y1="164" x2="675" y2="178" class="ln ln-d"/>
+<text x="675" y="196" class="t t-s" text-anchor="middle">Al compilar A, el compilador abre B.o:</text>
+<text x="675" y="212" class="t t-s" text-anchor="middle">no lee el código de B ni el de C.</text>
+<rect x="480" y="228" width="390" height="82" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good)"/>
+<text x="675.0" y="247.5" class="t t-s" text-anchor="middle">importar algo que no usas es un error</text>
+<text x="675.0" y="264.5" class="t t-s" text-anchor="middle">no hay ciclos entre paquetes</text>
+<text x="675.0" y="281.5" class="t t-s" text-anchor="middle">una lectura de Go midió unas 40 veces la fuente,</text>
+<text x="675.0" y="298.5" class="t t-s t-b" text-anchor="middle">cincuenta veces menos que C++</text>
+<text x="450" y="346" class="t t-xs t-m" text-anchor="middle">Cifras de «Go at Google» (Rob Pike, 2012). Las proporciones del dibujo no están a escala.</text>
+</svg></div><figcaption><b>Dos formas de leer las dependencias.</b> A la izquierda, C++ en 2007: un archivo incluye cabeceras que incluyen otras, y las que se repiten (en naranja) se leen de nuevo en cada rama. Con 2.000 archivos y 4,2 MB de fuente, el compilador recibía más de 8 GB. A la derecha, Go: se compila C, después B (que guarda los tipos de C que sus clientes necesitan) y después A, que solo abre <code>B.o</code>. Las cifras son las de Pike; el dibujo no está a escala.</figcaption></figure><div class="prose"><p>Con cincuenta veces menos trabajo, una pausa para el café se vuelve una compilación interactiva. Para sentir la diferencia sin esperar 45 minutos, el primer laboratorio simula el mismo proyecto compilado en tres lenguajes. Es una simulación con cifras ilustrativas, no una medición.</p></div><div class="lab" id="01-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Cronómetro de compilación: el mismo proyecto en Go, C++ y Java (simulado)</h3></div><p class="hint">Elige cuántas líneas tiene el proyecto, si compilas desde cero o tras cambiar un solo archivo, y la velocidad del reloj, y pulsa «Compilar». Las tres barras avanzan a la vez y cada una se detiene cuando su lenguaje termina. Las cifras son <b>simuladas</b> con proporciones inspiradas en lo que cuenta Pike (cada lenguaje tiene su costo por línea); lo que importa es ver la forma de la diferencia, no los segundos exactos.</p><style>
+[id="01-lab-1"] .g1l1-rot{font:700 .7rem var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:4px}
+[id="01-lab-1"] .g1l1-btns button{font-size:.82rem;padding:5px 10px}
+[id="01-lab-1"] .g1l1-fila{display:grid;grid-template-columns:50px minmax(0,1fr) 150px;gap:8px;align-items:center}
+[id="01-lab-1"] .g1l1-nom{font:700 .9rem var(--f-mono)}
+[id="01-lab-1"] .g1l1-pista{height:28px;border-radius:6px;background:var(--paper);border:1px solid var(--line);overflow:hidden}
+[id="01-lab-1"] .g1l1-rel{height:100%;width:0;border-radius:5px 0 0 5px}
+[id="01-lab-1"] .g1l1-go .g1l1-rel{background:var(--good)}
+[id="01-lab-1"] .g1l1-java .g1l1-rel{background:var(--accent)}
+[id="01-lab-1"] .g1l1-cpp .g1l1-rel{background:var(--warm)}
+[id="01-lab-1"] .g1l1-rel.g1l1-fin{border-radius:5px}
+[id="01-lab-1"] .g1l1-tiempo{font:600 .84rem var(--f-mono);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+[id="01-lab-1"] .g1l1-tiempo small{display:block;font:500 .7rem var(--f-display);color:var(--muted)}
+[id="01-lab-1"] .g1l1-reloj{font:700 1.3rem var(--f-mono);font-variant-numeric:tabular-nums}
+[id="01-lab-1"] .g1l1-reloj small{font:500 .82rem var(--f-body);color:var(--muted);margin-left:8px}
+[id="01-lab-1"] .g1l1-pie{font-size:.8rem;color:var(--muted)}
+</style>
+<div class="opciones">
+  <label>Tamaño del proyecto
+    <select id="g1l1-tam" aria-label="Tamaño del proyecto en líneas de código">
+      <option value="0">50 mil líneas (un servicio)</option>
+      <option value="1" selected>500 mil líneas (un producto)</option>
+      <option value="2">2 millones de líneas</option>
+      <option value="3">10 millones de líneas</option>
+    </select></label>
+  <label>Qué compilas
+    <select id="g1l1-modo" aria-label="Qué compilas">
+      <option value="cero" selected>Desde cero</option>
+      <option value="uno">Después de cambiar un archivo</option>
+    </select></label>
+  <label>Velocidad del reloj
+    <select id="g1l1-vel" aria-label="Velocidad del reloj simulado">
+      <option value="60">x60 (un minuto por segundo)</option>
+      <option value="300" selected>x300</option>
+      <option value="1500">x1500</option>
+    </select></label>
+</div>
+<div class="btns g1l1-btns">
+  <button type="button" class="primary" id="g1l1-ir">Compilar</button>
+  <button type="button" id="g1l1-pausa" aria-pressed="false">Pausa</button>
+  <button type="button" id="g1l1-rein">Reiniciar</button>
+</div>
+<div class="g1l1-reloj" id="g1l1-reloj" aria-hidden="true">0 s<small>reloj simulado</small></div>
+<div>
+  <span class="g1l1-rot">Las tres compilaciones a la vez</span>
+  <div style="display:grid;gap:8px">
+    <div class="g1l1-fila g1l1-go"><span class="g1l1-nom">Go</span><div class="g1l1-pista"><div class="g1l1-rel" id="g1l1-b-go"></div></div><span class="g1l1-tiempo" id="g1l1-t-go"></span></div>
+    <div class="g1l1-fila g1l1-java"><span class="g1l1-nom">Java</span><div class="g1l1-pista"><div class="g1l1-rel" id="g1l1-b-java"></div></div><span class="g1l1-tiempo" id="g1l1-t-java"></span></div>
+    <div class="g1l1-fila g1l1-cpp"><span class="g1l1-nom">C++</span><div class="g1l1-pista"><div class="g1l1-rel" id="g1l1-b-cpp"></div></div><span class="g1l1-tiempo" id="g1l1-t-cpp"></span></div>
+  </div>
+</div>
+<div class="g1l1-pie">Simulado: las cifras son ilustrativas (un costo por línea para cada lenguaje, inspirado en lo que cuenta Rob Pike en «Go at Google»), no una medición. Las tres barras comparten la misma escala: la barra completa es lo que tarda el más lento.</div>
+<div class="readout texto" aria-live="polite"><span id="g1l1-out"></span></div></div></section>
+<section><h2>Robert Griesemer, Rob Pike y Ken Thompson: la herencia de C, Pascal y los procesos comunicantes (CSP)</h2><div class="prose"><p><b>CSP</b> (<i>Communicating Sequential Processes</i>, procesos secuenciales comunicantes) es el modelo de concurrencia del que Go tomó sus canales; se explica más abajo en esta sección.</p><p>Según las preguntas frecuentes (<b>FAQ</b>, <i>Frequently Asked Questions</i>) oficiales del lenguaje, Robert Griesemer, Rob Pike y Ken Thompson empezaron a esbozar las metas de un lenguaje nuevo en una pizarra el <b>21 de septiembre de 2007</b>. En pocos días el plan estaba claro. El diseño siguió a tiempo parcial junto con otros trabajos; en enero de 2008 Thompson empezó un compilador para explorar las ideas (generaba código C) y a mitad de ese año el lenguaje ya era un proyecto de tiempo completo. Russ Cox se sumó a fines de 2008. Go se volvió un proyecto público de código abierto el <b>10 de noviembre de 2009</b>.</p><p>Los tres venían de mundos distintos. Thompson ayudó a crear Unix y, con Pike, <b>UTF-8</b> (<i>8-bit Unicode Transformation Format</i>, formato de transformación de Unicode de 8 bits), la forma de guardar texto en bytes que casi todo el mundo usa hoy. Pike trabajó en el sistema operativo Plan 9 y también en UTF-8. Griesemer trabajó en V8 (el motor de JavaScript de Chrome, que viste en el curso de JavaScript) y en la máquina virtual de Java HotSpot, y estudió con Niklaus Wirth, creador de Pascal. Es una mezcla poco común: gente que había construido sistemas operativos, motores de lenguajes y lenguajes, y que quería uno distinto de los que usaba.</p></div><figure class="fig fig-esquema" id="01-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 310" style="min-width:760px" role="img" aria-label="De dónde viene Go. A la izquierda, tres familias: C aporta la sintaxis básica, Pascal, Modula y Oberon aportan las declaraciones y los paquetes, y los lenguajes inspirados en CSP de Tony Hoare, como Newsqueak y Limbo, aportan la concurrencia. Las tres flechas llegan a Go. A la derecha, los tres diseñadores: Robert Griesemer, Rob Pike y Ken Thompson, que empezaron el diseño en una pizarra el 21 de septiembre de 2007.">
+<defs><marker id="f01d2-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<rect x="10" y="20" width="330" height="72" rx="8" class="c-apl" />
+<text x="175.0" y="51.0" class="t t-s t-b" text-anchor="middle">C</text>
+<text x="175.0" y="69.0" class="t t-s" text-anchor="middle">la sintaxis básica: llaves, for, if, punteros</text>
+<line x1="340" y1="56" x2="400" y2="155" class="ln" marker-end="url(#f01d2-a)"/>
+<rect x="10" y="112" width="330" height="72" rx="8" class="c-tra" />
+<text x="175.0" y="143.0" class="t t-s t-b" text-anchor="middle">Pascal, Modula y Oberon</text>
+<text x="175.0" y="161.0" class="t t-s" text-anchor="middle">declaraciones y paquetes</text>
+<line x1="340" y1="148" x2="400" y2="155" class="ln" marker-end="url(#f01d2-a)"/>
+<rect x="10" y="204" width="330" height="72" rx="8" class="c-red" />
+<text x="175.0" y="235.0" class="t t-s t-b" text-anchor="middle">CSP de Hoare (Newsqueak, Limbo)</text>
+<text x="175.0" y="253.0" class="t t-s" text-anchor="middle">procesos que se hablan por canales</text>
+<line x1="340" y1="240" x2="400" y2="155" class="ln" marker-end="url(#f01d2-a)"/>
+<rect x="405" y="100" width="140" height="110" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good)"/>
+<text x="475.0" y="137.0" class="t t-b" text-anchor="middle">Go</text>
+<text x="475.0" y="159.0" class="t t-s t-m" text-anchor="middle">2009</text>
+<text x="475.0" y="181.0" class="t t-xs t-m" text-anchor="middle">simple a propósito</text>
+<text x="640" y="22" class="t t-s t-b" text-anchor="start">Los tres autores, en Google</text>
+<rect x="600" y="36" width="290" height="62" rx="8" class="caja" />
+<text x="745.0" y="62.5" class="t t-s t-b" text-anchor="middle">Robert Griesemer</text>
+<text x="745.0" y="79.5" class="t t-s" text-anchor="middle">V8; estudió con Niklaus Wirth</text>
+<line x1="600" y1="67" x2="546" y2="155" class="ln ln-d" marker-end="url(#f01d2-a)"/>
+<rect x="600" y="112" width="290" height="62" rx="8" class="caja" />
+<text x="745.0" y="138.5" class="t t-s t-b" text-anchor="middle">Rob Pike</text>
+<text x="745.0" y="155.5" class="t t-s" text-anchor="middle">Plan 9 y UTF-8</text>
+<line x1="600" y1="143" x2="546" y2="155" class="ln ln-d" marker-end="url(#f01d2-a)"/>
+<rect x="600" y="188" width="290" height="62" rx="8" class="caja" />
+<text x="745.0" y="214.5" class="t t-s t-b" text-anchor="middle">Ken Thompson</text>
+<text x="745.0" y="231.5" class="t t-s" text-anchor="middle">Unix y UTF-8</text>
+<line x1="600" y1="219" x2="546" y2="155" class="ln ln-d" marker-end="url(#f01d2-a)"/>
+<text x="745" y="280" class="t t-xs t-m" text-anchor="middle">Empezaron a esbozarlo el 21-9-2007</text>
+<text x="745" y="295" class="t t-xs t-m" text-anchor="middle">en una pizarra de Google</text>
+</svg></div><figcaption><b>De dónde viene Go.</b> Según la FAQ, Go está sobre todo en la familia de C (la sintaxis básica), con mucho de Pascal, Modula y Oberon (declaraciones y paquetes) y algunas ideas de lenguajes inspirados en CSP, el modelo de Tony Hoare para la concurrencia (Newsqueak y Limbo). A la derecha, los tres autores y su aporte previo. Las flechas punteadas dicen «lo diseñaron».</figcaption></figure><div class="prose"><p>CSP es un modelo de 1978 en el que tareas independientes no comparten datos: se mandan mensajes por canales. Pike explica en su artículo que lo eligieron en parte por conocerlo, pero también porque se puede agregar a un lenguaje procedimental (un lenguaje de funciones y variables, como C) casi sin cambiar el resto. Ese es el origen de las <b>goroutines</b> y los <b>canales</b> (<i>channels</i>) que ocupan los capítulos 5 y 6. La idea se resume en una frase que aparece en el artículo y que ya es un lema de Go: «No te comuniques compartiendo memoria; comparte memoria comunicándote».</p><p>El resultado, en palabras de la propia FAQ, fue un lenguaje nuevo en todos los aspectos: partió de lo que hacen los programadores y de cómo hacer más agradable ese tipo de programación.</p></div></section>
+<section><h2>Lo que Go deja fuera a propósito: herencia, excepciones, sobrecarga y, durante años, genéricos</h2><div class="prose"><p>Lo más característico de Go es lo que no tiene. La especificación del lenguaje reserva solo 25 palabras clave (Python tiene unas 35, y Java más de 50), y hay un solo tipo de bucle, <code>for</code>, en lugar de <code>for</code>, <code>while</code>, <code>do-while</code> y <code>foreach</code>. Cada renuncia tiene una razón escrita en la FAQ, y conviene conocerlas porque el estilo de Go sale de ellas.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en la cocina de una tienda de barrio: un cuchillo bueno, una olla grande, una sartén. Una cocina de restaurante de moda tiene un aparato para cada cosa. En la cocina chica cualquiera que entre sabe dónde está todo y cómo se usa. Go eligió la cocina chica: pocas herramientas, bien afiladas.</p></div><div class="prose"><ul><li><b>Herencia</b> (<i>inheritance</i>) de clases: Go no tiene jerarquía de tipos. Permite definir métodos sobre cualquier tipo y <b>embeber</b> (<i>embed</i>) un tipo dentro de otro, algo parecido pero no idéntico a una subclase. Los structs y la composición están en el capítulo 2, y las interfaces, en el 4.</li><li><b>Excepciones</b> (<i>exceptions</i>): la FAQ dice que atar las excepciones a una estructura de control (<code>try</code>/<code>catch</code>/<code>finally</code>) produce código enrevesado y anima a llamar «excepcional» a demasiadas cosas. En Go, una función que puede fallar devuelve el error como un valor más (capítulo 3). Para comparar con una línea: lo que en Python se escribe con <code>try</code>/<code>except</code>, en Go es <code>if err != nil</code>.</li><li><b>Sobrecarga</b> (<i>overloading</i>) de métodos y operadores: la FAQ explica que despachar un método es más simple si no hay que comparar tipos, y que tener varios métodos con el mismo nombre y distinta firma era a veces útil pero confuso y frágil en la práctica. En Go, un nombre es un método.</li><li><b>Genéricos</b> (<i>generics</i>), es decir, escribir una función o un tipo que sirva para varios tipos de datos: durante años no hubo. La FAQ cuenta que, al principio, la programación polimórfica no parecía esencial para las metas del lenguaje y se dejó fuera por simplicidad, porque cuestan complejidad en el sistema de tipos y en la ejecución. Tardaron en encontrar un diseño que valiera ese costo: llegaron en <b>Go 1.18</b> (marzo de 2022). El capítulo 4 los explica.</li></ul></div><figure class="fig fig-comparacion" id="01-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 372" style="min-width:760px" role="img" aria-label="Lo que Go deja fuera y lo que ofrece en su lugar. Herencia de tipos: Go usa composición con structs embebidos e interfaces (capítulos 2 y 4). Excepciones: Go devuelve los errores como valores y se revisan con if err distinto de nil (capítulo 3). Sobrecarga de métodos y operadores: un nombre, un método. Genéricos: ausentes hasta Go 1.18, en marzo de 2022. Varios tipos de bucle: Go solo tiene for.">
+<defs><marker id="f01d3-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="130" y="24" class="t t-xs t-m" text-anchor="middle">En otros lenguajes</text>
+<text x="520" y="24" class="t t-xs t-m" text-anchor="middle">En Go</text>
+<text x="815" y="24" class="t t-xs t-m" text-anchor="middle">Dónde se ve</text>
+<rect x="10" y="36" width="240" height="50" rx="8" class="caja" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+<text x="130.0" y="65.0" class="t t-s" text-anchor="middle">herencia de clases</text>
+<line x1="252" y1="61" x2="288" y2="61" class="ln" marker-end="url(#f01d3-a)"/>
+<rect x="290" y="36" width="450" height="50" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good)"/>
+<text x="515.0" y="65.0" class="t t-s" text-anchor="middle">composición: un struct dentro de otro, e interfaces</text>
+<rect x="760" y="36" width="130" height="50" rx="8" class="caja" />
+<text x="825.0" y="65.0" class="t t-s t-mono" text-anchor="middle">caps. 2 y 4</text>
+<rect x="10" y="100" width="240" height="50" rx="8" class="caja" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+<text x="130.0" y="129.0" class="t t-s" text-anchor="middle">excepciones (try / catch)</text>
+<line x1="252" y1="125" x2="288" y2="125" class="ln" marker-end="url(#f01d3-a)"/>
+<rect x="290" y="100" width="450" height="50" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good)"/>
+<text x="515.0" y="129.0" class="t t-s" text-anchor="middle">los errores se devuelven como un valor más</text>
+<rect x="760" y="100" width="130" height="50" rx="8" class="caja" />
+<text x="825.0" y="129.0" class="t t-s t-mono" text-anchor="middle">cap. 3</text>
+<rect x="10" y="164" width="240" height="50" rx="8" class="caja" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+<text x="130.0" y="193.0" class="t t-s" text-anchor="middle">sobrecarga de métodos y operadores</text>
+<line x1="252" y1="189" x2="288" y2="189" class="ln" marker-end="url(#f01d3-a)"/>
+<rect x="290" y="164" width="450" height="50" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good)"/>
+<text x="515.0" y="193.0" class="t t-s" text-anchor="middle">un nombre, un método: sin sorpresas al leer</text>
+<rect x="760" y="164" width="130" height="50" rx="8" class="caja" />
+<text x="825.0" y="193.0" class="t t-s t-mono" text-anchor="middle">cap. 1</text>
+<rect x="10" y="228" width="240" height="50" rx="8" class="caja" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+<text x="130.0" y="257.0" class="t t-s" text-anchor="middle">genéricos</text>
+<line x1="252" y1="253" x2="288" y2="253" class="ln" marker-end="url(#f01d3-a)"/>
+<rect x="290" y="228" width="450" height="50" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good)"/>
+<text x="515.0" y="257.0" class="t t-s" text-anchor="middle">ausentes hasta Go 1.18 (marzo de 2022)</text>
+<rect x="760" y="228" width="130" height="50" rx="8" class="caja" />
+<text x="825.0" y="257.0" class="t t-s t-mono" text-anchor="middle">cap. 4</text>
+<rect x="10" y="292" width="240" height="50" rx="8" class="caja" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+<text x="130.0" y="321.0" class="t t-s" text-anchor="middle">while, do-while, foreach</text>
+<line x1="252" y1="317" x2="288" y2="317" class="ln" marker-end="url(#f01d3-a)"/>
+<rect x="290" y="292" width="450" height="50" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good)"/>
+<text x="515.0" y="321.0" class="t t-s" text-anchor="middle">un solo bucle: for, con tres formas</text>
+<rect x="760" y="292" width="130" height="50" rx="8" class="caja" />
+<text x="825.0" y="321.0" class="t t-s t-mono" text-anchor="middle">cap. 2</text>
+<text x="450" y="362" class="t t-xs t-m" text-anchor="middle">Cada renuncia fue una decisión: se cambió por algo más simple, y algunas piezas llegaron más tarde.</text>
+</svg></div><figcaption><b>Lo que Go deja fuera y lo que ofrece en su lugar.</b> Cinco filas: a la izquierda, lo que otros lenguajes tienen; en el centro, la alternativa de Go; a la derecha, el capítulo donde se ve. La última fila: un solo bucle, <code>for</code>, con tres formas.</figcaption></figure><div class="prose"><p>Esta lista es lo contrario de una carencia. La idea es que, con pocas formas de hacer algo, el código de otro equipo se parece al tuyo y se lee sin esfuerzo. Pike lo dice a su manera en el artículo: la simplicidad no es un adorno, es lo que permite que miles de personas trabajen en el mismo código.</p><p>Hay una herramienta que lleva esa idea al extremo: <b>gofmt</b>. Desde el principio, el proyecto quiso que las máquinas dieran el formato al código, para acabar con la discusión sobre cómo se coloca un espacio o una llave. Casi todo el código en Go del mundo está escrito como gofmt lo deja, así que leer el de otra persona es leer el propio. Lo vas a usar en la práctica de este capítulo.</p></div></section>
+<section><h2>Go 1.0 (2012) y la promesa de compatibilidad</h2><div class="prose"><p>Después del anuncio de 2009, Go todavía cambió mucho durante casi tres años: lo que escribías un año podía dejar de compilar el siguiente. El <b>28 de marzo de 2012</b> salió <b>Go 1.0</b>, con una declaración que define al lenguaje hasta hoy. Según el blog oficial, Go 1 fijaba un lenguaje y un conjunto de bibliotecas centrales «como base estable para crear productos, proyectos y publicaciones fiables».</p><p>La <b>promesa de compatibilidad</b> (<i>compatibility promise</i>), publicada con Go 1, dice que los programas escritos según la especificación de Go 1 deben seguir compilando y corriendo correctamente, sin cambios, durante toda la vida de esa especificación; los problemas de seguridad, los errores graves y algunas excepciones documentadas son lo único que puede romper esa regla. La compatibilidad es a nivel de código fuente, no de binarios compilados.</p></div><div class="analogia"><b>Imagínalo así</b><p>Es como el enchufe de la pared. Los fabricantes de lámparas y los de cargadores no se ponen de acuerdo cada año: confían en que el enchufe de la casa seguirá siendo el mismo. Go 1 es el enchufe: si tu programa funcionaba con Go 1.0, la promesa es que sigue funcionando con la 1.27, y los equipos pueden actualizar el compilador sin rescribir el código.</p></div><div class="prose"><p>Esa estabilidad no quiere decir que el lenguaje no cambie. Cambia sumando, no rompiendo: el compilador pasó a estar escrito en Go en la versión 1.5 (2015), que además usa por omisión todos los núcleos disponibles (<code>GOMAXPROCS</code>); los <b>módulos</b> (<i>modules</i>, la forma de declarar y descargar las dependencias de un proyecto) llegaron en la 1.11 (2018); <code>%w</code> y <code>errors.Is</code>/<code>errors.As</code> en la 1.13 (2019); los genéricos en la 1.18 (2022); <code>log/slog</code>, <code>min</code> y <code>max</code> en la 1.21 (2023); la variable de cada vuelta de <code>for</code> pasó a ser nueva en cada iteración en la 1.22 (2024); <code>b.Loop</code> en la 1.24 (2025) y <code>sync.WaitGroup.Go</code> en la 1.25 (2025). Cada una de esas piezas aparece en el capítulo que corresponde. Hoy, en diciembre de 2026, la versión vigente es <b>Go 1.27</b> y la anterior con soporte es <b>Go 1.26</b>: según la política oficial, cada versión mayor tiene soporte hasta que salen dos más nuevas.</p><p>El segundo laboratorio recorre esa historia a escala, con los proyectos que nacieron en el camino.</p></div><div class="lab" id="01-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Línea de tiempo de Go: versiones, lo que trajo cada una y los proyectos que nacieron con ellas</h3></div><p class="hint">Elige una versión o un proyecto en la línea de tiempo (está a escala: mira los cinco años entre el diseño y Go 1.0 y la regularidad de una versión cada seis meses). El laboratorio muestra la fecha, lo que trajo y en qué capítulo del curso aparece. Con los botones «Anterior» y «Siguiente» recorres la historia en orden.</p><style>
+[id="01-lab-2"] .g1l2-rot{font:700 .7rem var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:6px}
+[id="01-lab-2"] .g1l2-btns button{font-family:var(--f-mono);font-size:.76rem;padding:4px 8px}
+[id="01-lab-2"] .g1l2-btns button.g1l2-proy{font-family:var(--f-display)}
+[id="01-lab-2"] svg.g1l2-eje{display:block;width:100%;max-width:640px;height:auto;overflow:visible}
+[id="01-lab-2"] .g1l2-eje text{font:600 11px var(--f-display);fill:var(--muted)}
+[id="01-lab-2"] .g1l2-eje .g1l2-sel text{fill:var(--ink);font-weight:700}
+[id="01-lab-2"] .g1l2-eje line{stroke:var(--line);stroke-width:2}
+[id="01-lab-2"] .g1l2-eje .g1l2-v circle{fill:var(--card);stroke:var(--accent);stroke-width:2}
+[id="01-lab-2"] .g1l2-eje .g1l2-p circle{fill:var(--card);stroke:var(--good);stroke-width:2}
+[id="01-lab-2"] .g1l2-eje .g1l2-v.g1l2-sel circle{fill:var(--accent)}
+[id="01-lab-2"] .g1l2-eje .g1l2-p.g1l2-sel circle{fill:var(--good)}
+[id="01-lab-2"] .g1l2-eje .g1l2-x{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 3}
+[id="01-lab-2"] .g1l2-eje g{cursor:pointer}
+[id="01-lab-2"] .g1l2-tit{font:700 1.05rem var(--f-display);margin:0}
+[id="01-lab-2"] .g1l2-tit small{font:500 .86rem var(--f-body);color:var(--muted);margin-left:8px}
+[id="01-lab-2"] ul.g1l2-trajo{margin:0;padding-left:1.2em;display:grid;gap:3px;font-size:.92rem}
+[id="01-lab-2"] .g1l2-fila{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+[id="01-lab-2"] code{font-variant-ligatures:none}
+</style>
+<div>
+  <span class="g1l2-rot">1. Elige un hito</span>
+  <div class="btns g1l2-btns" id="g1l2-btns" role="group" aria-label="Hitos de la historia de Go"></div>
+</div>
+<div style="overflow-x:auto"><svg class="g1l2-eje" id="g1l2-eje" style="min-width:520px" viewBox="0 0 640 150" role="img" aria-label="Línea de tiempo a escala de Go, de 2007 a 2027: arriba las versiones del lenguaje, abajo los proyectos escritos en Go. El hito elegido va resaltado."></svg></div>
+<h4 class="g1l2-tit" id="g1l2-tit"></h4>
+<div>
+  <span class="g1l2-rot">Lo que trajo o lo que fue</span>
+  <ul class="g1l2-trajo" id="g1l2-trajo"></ul>
+</div>
+<div class="g1l2-fila">
+  <button type="button" id="g1l2-prev">Anterior</button>
+  <button type="button" id="g1l2-next">Siguiente</button>
+</div>
+<div class="readout texto" aria-live="polite"><span id="g1l2-out"></span></div></div><figure class="fig fig-esquema" id="01-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 330" style="min-width:760px" role="img" aria-label="Línea de tiempo de Go de 2007 a 2026, a escala. Arriba, el lenguaje: diseño en septiembre de 2007, anuncio público en noviembre de 2009, Go 1.0 en marzo de 2012, Go 1.5 en 2015 con el compilador escrito en Go, módulos en Go 1.11 en 2018, genéricos en Go 1.18 en 2022 y Go 1.27 en agosto de 2026. Abajo, proyectos que se escribieron en Go: Docker y etcd en 2013, y Kubernetes y Terraform en 2014.">
+<line x1="60" y1="165" x2="820" y2="165" class="ln" style="stroke-width:3"/>
+<line x1="60.0" y1="161" x2="60.0" y2="169" class="ln"/>
+<line x1="98.0" y1="161" x2="98.0" y2="169" class="ln"/>
+<line x1="136.0" y1="161" x2="136.0" y2="169" class="ln"/>
+<line x1="174.0" y1="158" x2="174.0" y2="172" class="ln"/>
+<line x1="212.0" y1="161" x2="212.0" y2="169" class="ln"/>
+<line x1="250.0" y1="161" x2="250.0" y2="169" class="ln"/>
+<line x1="288.0" y1="161" x2="288.0" y2="169" class="ln"/>
+<line x1="326.0" y1="161" x2="326.0" y2="169" class="ln"/>
+<line x1="364.0" y1="158" x2="364.0" y2="172" class="ln"/>
+<line x1="402.0" y1="161" x2="402.0" y2="169" class="ln"/>
+<line x1="440.0" y1="161" x2="440.0" y2="169" class="ln"/>
+<line x1="478.0" y1="161" x2="478.0" y2="169" class="ln"/>
+<line x1="516.0" y1="161" x2="516.0" y2="169" class="ln"/>
+<line x1="554.0" y1="158" x2="554.0" y2="172" class="ln"/>
+<line x1="592.0" y1="161" x2="592.0" y2="169" class="ln"/>
+<line x1="630.0" y1="161" x2="630.0" y2="169" class="ln"/>
+<line x1="668.0" y1="161" x2="668.0" y2="169" class="ln"/>
+<line x1="706.0" y1="161" x2="706.0" y2="169" class="ln"/>
+<line x1="744.0" y1="158" x2="744.0" y2="172" class="ln"/>
+<line x1="782.0" y1="161" x2="782.0" y2="169" class="ln"/>
+<line x1="820.0" y1="161" x2="820.0" y2="169" class="ln"/>
+<text x="60.0" y="188" class="t t-xs t-m" text-anchor="middle">2007</text>
+<text x="250.0" y="188" class="t t-xs t-m" text-anchor="middle">2012</text>
+<text x="440.0" y="188" class="t t-xs t-m" text-anchor="middle">2017</text>
+<text x="630.0" y="188" class="t t-xs t-m" text-anchor="middle">2022</text>
+<text x="820.0" y="188" class="t t-xs t-m" text-anchor="middle">2027</text>
+<line x1="87.4" y1="165" x2="87.4" y2="152" class="ln ln-d"/>
+<circle cx="87.4" cy="165" r="5" class="c-apl"/>
+<rect x="25" y="112" width="124" height="40" rx="8" class="caja" />
+<text x="87.0" y="129.0" class="t t-s t-b" text-anchor="middle">2007</text>
+<text x="87.0" y="143.0" class="t t-xs t-m" text-anchor="middle">diseño en pizarra</text>
+<line x1="168.7" y1="165" x2="168.7" y2="92" class="ln ln-d"/>
+<circle cx="168.7" cy="165" r="5" class="c-apl"/>
+<rect x="107" y="52" width="124" height="40" rx="8" class="caja" />
+<text x="169.0" y="69.0" class="t t-s t-b" text-anchor="middle">2009</text>
+<text x="169.0" y="83.0" class="t t-xs t-m" text-anchor="middle">anuncio público</text>
+<line x1="259.1" y1="165" x2="259.1" y2="152" class="ln ln-d"/>
+<circle cx="259.1" cy="165" r="5" class="c-apl"/>
+<rect x="197" y="112" width="124" height="40" rx="8" class="caja" />
+<text x="259.0" y="129.0" class="t t-s t-b" text-anchor="middle">Go 1.0</text>
+<text x="259.0" y="143.0" class="t t-xs t-m" text-anchor="middle">28-3-2012</text>
+<line x1="387.9" y1="165" x2="387.9" y2="92" class="ln ln-d"/>
+<circle cx="387.9" cy="165" r="5" class="c-apl"/>
+<rect x="326" y="52" width="124" height="40" rx="8" class="caja" />
+<text x="388.0" y="69.0" class="t t-s t-b" text-anchor="middle">Go 1.5</text>
+<text x="388.0" y="83.0" class="t t-xs t-m" text-anchor="middle">compilador en Go</text>
+<line x1="502.3" y1="165" x2="502.3" y2="152" class="ln ln-d"/>
+<circle cx="502.3" cy="165" r="5" class="c-apl"/>
+<rect x="440" y="112" width="124" height="40" rx="8" class="caja" />
+<text x="502.0" y="129.0" class="t t-s t-b" text-anchor="middle">Go 1.11</text>
+<text x="502.0" y="143.0" class="t t-xs t-m" text-anchor="middle">módulos</text>
+<line x1="637.6" y1="165" x2="637.6" y2="92" class="ln ln-d"/>
+<circle cx="637.6" cy="165" r="5" class="c-apl"/>
+<rect x="576" y="52" width="124" height="40" rx="8" class="caja" />
+<text x="638.0" y="69.0" class="t t-s t-b" text-anchor="middle">Go 1.18</text>
+<text x="638.0" y="83.0" class="t t-xs t-m" text-anchor="middle">genéricos</text>
+<line x1="805.9" y1="165" x2="805.9" y2="152" class="ln ln-d"/>
+<circle cx="805.9" cy="165" r="5" class="c-apl"/>
+<rect x="744" y="112" width="124" height="40" rx="8" class="caja" />
+<text x="806.0" y="129.0" class="t t-s t-b" text-anchor="middle">Go 1.27</text>
+<text x="806.0" y="143.0" class="t t-xs t-m" text-anchor="middle">ago. 2026</text>
+<text x="60" y="222" class="t t-xs t-m" text-anchor="start">Proyectos escritos en Go</text>
+<circle cx="295.6" cy="165" r="4" class="c-tra"/>
+<line x1="295.6" y1="170" x2="200" y2="240" class="ln ln-d"/>
+<rect x="150" y="240" width="100" height="40" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good)"/>
+<text x="200.0" y="257.0" class="t t-s t-b" text-anchor="middle">Docker</text>
+<text x="200.0" y="271.0" class="t t-xs t-m" text-anchor="middle">2013</text>
+<circle cx="305.1" cy="165" r="4" class="c-tra"/>
+<line x1="305.1" y1="170" x2="320" y2="240" class="ln ln-d"/>
+<rect x="270" y="240" width="100" height="40" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good)"/>
+<text x="320.0" y="257.0" class="t t-s t-b" text-anchor="middle">etcd</text>
+<text x="320.0" y="271.0" class="t t-xs t-m" text-anchor="middle">2013</text>
+<circle cx="343.1" cy="165" r="4" class="c-tra"/>
+<line x1="343.1" y1="170" x2="440" y2="240" class="ln ln-d"/>
+<rect x="390" y="240" width="100" height="40" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good)"/>
+<text x="440.0" y="257.0" class="t t-s t-b" text-anchor="middle">Kubernetes</text>
+<text x="440.0" y="271.0" class="t t-xs t-m" text-anchor="middle">2014</text>
+<circle cx="348.0" cy="165" r="4" class="c-tra"/>
+<line x1="348.0" y1="170" x2="560" y2="240" class="ln ln-d"/>
+<rect x="510" y="240" width="100" height="40" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good)"/>
+<text x="560.0" y="257.0" class="t t-s t-b" text-anchor="middle">Terraform</text>
+<text x="560.0" y="271.0" class="t t-xs t-m" text-anchor="middle">2014</text>
+<text x="450" y="312" class="t t-xs t-m" text-anchor="middle">Las posiciones están a escala: de 2007 a 2012 pasaron cinco años; desde 2012, una versión cada seis meses.</text>
+</svg></div><figcaption><b>Línea de tiempo de Go, a escala.</b> Arriba, el lenguaje: la pizarra de 2007, el anuncio de 2009, Go 1.0 (2012), Go 1.5 (2015), los módulos de Go 1.11 (2018), los genéricos de Go 1.18 (2022) y Go 1.27 (agosto de 2026). Abajo, cuatro proyectos escritos en Go que se hicieron conocidos en esos años: Docker y etcd (2013), Kubernetes y Terraform (2014).</figcaption></figure><div class="prose"><p>Los proyectos de abajo no son casualidad: Docker (contenedores), Kubernetes (el orquestador que reparte contenedores entre servidores), etcd (una base de datos de configuración que Kubernetes usa) y Terraform (una herramienta para describir infraestructura) nacieron entre 2013 y 2014, justo cuando Go era lo bastante estable para apostar por él. El capítulo 10 vuelve a esto.</p></div></section>
+<section><h2>El primer programa: <code>package main</code>, <code>func main</code> y <code>go run</code></h2><div class="prose"><p>Para escribir Go necesitas el compilador y la terminal. El instalador oficial está en <a href="https://go.dev/dl/" target="_blank" rel="noopener">go.dev/dl</a>; en Windows también sirve <code>winget install GoLang.Go</code>, y en macOS, <code>brew install go</code>. Si usas Linux, el sitio trae un archivo comprimido que se descomprime en <code>/usr/local/go</code>. Con <code>go version</code> compruebas que quedó instalado. El proyecto del curso, <code>verificador-go</code>, pide Go 1.25 o más nuevo.</p><p>Este es el programa completo, en el archivo <code>cap01-por-que-go/hola/main.go</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">package main</span>
+<span class="ln"></span>
+<span class="ln">import "fmt"</span>
+<span class="ln"></span>
+<span class="ln">func main() {</span>
+<span class="ln">	fmt.Println("Hola, verificador de Tienda Ejemplo")</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Línea por línea:</p><ul><li><code>package main</code>: todo archivo de Go empieza diciendo a qué <b>paquete</b> (<i>package</i>) pertenece; un paquete es un grupo de archivos que se compilan juntos. El paquete llamado <code>main</code> es especial: produce un programa ejecutable, no una biblioteca.</li><li><code>import "fmt"</code>: trae el paquete <code>fmt</code> de la <b>biblioteca estándar</b> (<i>standard library</i>), la que viene con el lenguaje. <code>fmt</code> (de <i>format</i>) imprime y da formato al texto. Si importas algo y no lo usas, no compila.</li><li><code>func main() { … }</code>: la función <code>main</code> es el punto de entrada, el lugar donde el programa empieza.</li><li><code>fmt.Println(…)</code>: llama a la función <code>Println</code> del paquete <code>fmt</code>. Imprime el texto y salta de línea. La mayúscula inicial importa (el capítulo 2 explica por qué).</li></ul><p>Por la misma regla de «nada de sobra», el compilador es estricto: una variable declarada y no usada también es un error. Lo vas a ver en la práctica del Go Playground, al final de esta sección.</p></div><figure class="fig fig-flujo" id="01-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 372" style="min-width:760px" role="img" aria-label="El primer programa de Go, línea por línea. package main dice que el archivo es un programa ejecutable. import fmt trae el paquete de formato de la biblioteca estándar. func main es el punto de entrada. fmt.Println imprime una línea. Abajo, lo que hace go run: el compilador traduce main.go a un binario en una carpeta temporal, lo ejecuta y el programa imprime. go build deja el binario en tu carpeta.">
+<defs><marker id="f01d5-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<rect x="10" y="10" width="440" height="172" rx="8" class="caja" />
+<text x="28" y="38" class="t t-mono" text-anchor="start">package main</text>
+<text x="28" y="60" class="t t-mono" text-anchor="start"></text>
+<text x="28" y="82" class="t t-mono" text-anchor="start">import "fmt"</text>
+<text x="28" y="104" class="t t-mono" text-anchor="start"></text>
+<text x="28" y="126" class="t t-mono" text-anchor="start">func main() {</text>
+<text x="28" y="148" class="t t-mono" text-anchor="start">    fmt.Println("Hola, verificador de Tienda Ejemplo")</text>
+<text x="28" y="170" class="t t-mono" text-anchor="start">}</text>
+<line x1="456" y1="33" x2="480" y2="33" class="ln ln-d"/>
+<text x="488" y="37" class="t t-s" text-anchor="start">el archivo es un programa</text>
+<line x1="456" y1="77" x2="480" y2="77" class="ln ln-d"/>
+<text x="488" y="81" class="t t-s" text-anchor="start">usa un paquete de la biblioteca</text>
+<line x1="456" y1="121" x2="480" y2="121" class="ln ln-d"/>
+<text x="488" y="125" class="t t-s" text-anchor="start">aquí empieza todo</text>
+<line x1="456" y1="143" x2="480" y2="143" class="ln ln-d"/>
+<text x="488" y="147" class="t t-s" text-anchor="start">paquete.Función: imprime</text>
+<text x="450" y="214" class="t t-s t-b" text-anchor="middle">Qué hace go run hola</text>
+<rect x="20" y="228" width="170" height="56" rx="8" class="caja" />
+<text x="105.0" y="251.5" class="t t-s t-mono t-b" text-anchor="middle">hola/main.go</text>
+<text x="105.0" y="268.5" class="t t-xs t-m" text-anchor="middle">texto</text>
+<line x1="192" y1="256" x2="238" y2="256" class="ln" marker-end="url(#f01d5-a)"/>
+<rect x="240" y="228" width="170" height="56" rx="8" class="c-tra" />
+<text x="325.0" y="251.5" class="t t-s t-mono t-b" text-anchor="middle">compilador</text>
+<text x="325.0" y="268.5" class="t t-xs t-m" text-anchor="middle">traduce</text>
+<line x1="412" y1="256" x2="458" y2="256" class="ln" marker-end="url(#f01d5-a)"/>
+<rect x="460" y="228" width="170" height="56" rx="8" class="c-apl" />
+<text x="545.0" y="251.5" class="t t-s t-mono t-b" text-anchor="middle">binario</text>
+<text x="545.0" y="268.5" class="t t-xs t-m" text-anchor="middle">carpeta temporal</text>
+<line x1="632" y1="256" x2="678" y2="256" class="ln" marker-end="url(#f01d5-a)"/>
+<rect x="680" y="228" width="170" height="56" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good)"/>
+<text x="765.0" y="251.5" class="t t-s t-mono t-b" text-anchor="middle">ejecución</text>
+<text x="765.0" y="268.5" class="t t-xs t-m" text-anchor="middle">imprime</text>
+<text x="450" y="318" class="t t-s" text-anchor="middle">go build hola: el mismo camino, pero el binario queda en tu carpeta</text>
+<text x="450" y="338" class="t t-xs t-m" text-anchor="middle">(unos 2,5 MB en Windows con Go 1.27.5, sin nada más que instalar para ejecutarlo)</text>
+</svg></div><figcaption><b>Anatomía del primer programa y lo que hace <code>go run</code>.</b> Arriba, las cuatro líneas de interés de <code>main.go</code> con una nota al margen. Abajo, el camino de <code>go run hola</code>: el texto pasa por el compilador, queda un binario en una carpeta temporal y se ejecuta. <code>go build</code> hace el mismo recorrido pero deja el binario donde puedas verlo.</figcaption></figure><div class="prose"><p>Hay dos órdenes que debes distinguir. <b><code>go run</code></b> compila y ejecuta de una vez: es lo que usas mientras escribes, y se siente como un lenguaje de scripts como Python. <b><code>go build</code></b> compila y deja un binario: el archivo que le entregas a quien vaya a usar el programa. Ese binario es un solo archivo, sin intérprete ni biblioteca que instalar al lado. El <code>hola</code> compilado en Windows con Go 1.27.5 pesa unos 2,5 MB.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Instala Go, corre el primer programa y compáralo con su binario</h3></div><p>Vas a descargar el proyecto <code>verificador-go</code> del curso (solo usa la biblioteca estándar: no descarga nada más), comprobar la versión de Go, correr el programa <code>hola</code> y compilarlo a un binario. Necesitas Go 1.25 o más nuevo: si <code>go version</code> no se reconoce, instálalo desde <a href="https://go.dev/dl/" target="_blank" rel="noopener">go.dev/dl</a> (o con <code>winget install GoLang.Go</code> en Windows, o <code>brew install go</code> en macOS) y abre una terminal nueva.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>cd $HOME</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl.exe -L -o verificador-go.zip https://aaramirez.github.io/go/verificador-go.zip</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>Expand-Archive verificador-go.zip -DestinationPath .</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>cd verificador-go</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go version</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap01-por-que-go/hola</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go build -o hola.exe ./cap01-por-que-go/hola</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>.\hola.exe</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>dir hola.exe</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>gofmt -l .</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>cd ~</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl -L -o verificador-go.zip https://aaramirez.github.io/go/verificador-go.zip</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>unzip verificador-go.zip</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>cd verificador-go</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go version</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap01-por-que-go/hola</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go build -o hola ./cap01-por-que-go/hola</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>./hola</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ls -l hola</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>gofmt -l .</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Mira la salida de <code>go version</code>: el número de versión de tu Go.</span></li><li><span>Compara lo que imprime <code>go run</code> con lo que imprime el binario.</span></li><li><span>Mira el tamaño del binario <code>hola</code> (o <code>hola.exe</code>).</span></li><li><span><code>gofmt -l .</code> lista los archivos que no están formateados como gofmt los deja. Abre <code>cap01-por-que-go/hola/main.go</code>, agrega unos espacios de más antes de <code>fmt.Println</code>, guarda y vuelve a correr <code>gofmt -l .</code>.</span></li></ol><p><b>Qué observar:</b> <code>go run</code> y el binario imprimen lo mismo: <code>Hola, verificador de Tienda Ejemplo</code>. El binario pesa unos 2,5 MB con Go 1.27.5 en Windows (cambia con tu sistema y tu versión): un programa de una línea ya trae dentro su propio ejecutor, sin pedirle nada al sistema. Con el formato correcto, <code>gofmt -l .</code> no imprime nada; con los espacios de más imprime la ruta de ese <code>main.go</code>, y <code>gofmt -w .</code> lo arregla solo.</p></div><div class="practica"><div class="practica-title"><span class="tag">En el navegador</span><h3>Mira cómo el compilador cuida el código, en el Go Playground</h3></div><p>El <a href="https://go.dev/play/" target="_blank" rel="noopener">Go Playground</a> es una página pública y gratuita, sin registro, que compila y corre fragmentos cortos de Go en los servidores de Go. Sirve para probar una idea sin instalar nada. Ten en cuenta que su red está cerrada y su reloj es falso: no sirve para el verificador de la sección siguiente, pero sí para esto.</p><ol class="steps"><li><span>Abre <a href="https://go.dev/play/" target="_blank" rel="noopener">go.dev/play</a>, borra el programa de ejemplo y pega este:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">package main</span>
+<span class="ln"></span>
+<span class="ln">import "fmt"</span>
+<span class="ln"></span>
+<span class="ln">func main() {</span>
+<span class="ln">	fmt.Println("Hola, verificador de Tienda Ejemplo")</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Pulsa «Run».</span></li><li><span>Borra la línea <code>import "fmt"</code> y pulsa «Run» otra vez.</span></li><li><span>Vuelve a poner el <code>import</code> y agrega, antes del <code>Println</code>, la línea <code>x := 3</code>. Pulsa «Run».</span></li><li><span>Usa «Format» y mira qué cambia si antes pusiste espacios de más.</span></li></ol><p><b>Qué observar:</b> la primera corrida imprime el saludo. Sin el <code>import</code>, el compilador se niega a compilar y dice <code>undefined: fmt</code>. Con <code>x := 3</code> declarada y sin usar, dice <code>declared and not used: x</code>. En los dos casos no hay programa: Go prefiere detenerte antes de correr algo con una pieza de sobra o una pieza que falta. «Format» es <code>gofmt</code> dentro del navegador.</p></div></section>
+<section><h2>El verificador de servicios: el programa que crece en todo el curso</h2><div class="prose"><p>Ahora sí, el problema de Gonzalo. Los cinco servicios de Tienda Ejemplo atienden una dirección de salud, <code>/salud/lista</code>, sobre <b>HTTP</b> (<i>HyperText Transfer Protocol</i>, protocolo de transferencia de hipertexto), el protocolo de la web. Para el curso, un <b>simulador</b> que viene en el proyecto (<code>go run ./cmd/simulador</code>) los levanta en tu propia máquina, cada uno con su demora fija y una respuesta fija:</p><div class="tbl"><table><thead><tr><th>servicio</th><th>dirección</th><th>demora</th><th>responde</th></tr></thead><tbody><tr><td>pedidos</td><td><code>http://127.0.0.1:8000/salud/lista</code></td><td>120 ms</td><td>200</td></tr><tr><td>pagos</td><td><code>http://127.0.0.1:8201/salud/lista</code></td><td>250 ms</td><td>200</td></tr><tr><td>inventario</td><td><code>http://127.0.0.1:8202/salud/lista</code></td><td>80 ms</td><td>200</td></tr><tr><td>envios</td><td><code>http://127.0.0.1:8203/salud/lista</code></td><td>200 ms</td><td>503</td></tr><tr><td>notificaciones</td><td><code>http://127.0.0.1:8204/salud/lista</code></td><td>900 ms</td><td>200</td></tr></tbody></table></div><p>(<code>127.0.0.1</code> es la dirección de tu propia máquina. El verificador del curso solo revisa esas cinco direcciones, nunca servidores de otras personas.) Un código <b>200</b> quiere decir «estoy bien»; <b>503</b>, «el servicio no está disponible». Aquí <code>envios</code> responde 503: su mensaje dice que no alcanza su base de datos. Por eso el verificador tiene algo que contarle a Gonzalo.</p><p>Esta es la primera versión, <code>cap01-por-que-go/secuencial/main.go</code>, escrita con la biblioteca estándar y a mano, sin ninguna ayuda:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">package main</span>
+<span class="ln"></span>
+<span class="ln">import (</span>
+<span class="ln">	"fmt"</span>
+<span class="ln">	"net/http"</span>
+<span class="ln">	"time"</span>
+<span class="ln">)</span>
+<span class="ln"></span>
+<span class="ln">type servicio struct {</span>
+<span class="ln">	nombre string</span>
+<span class="ln">	url    string</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">func main() {</span>
+<span class="ln">	servicios := []servicio{</span>
+<span class="ln">		{"pedidos", "http://127.0.0.1:8000/salud/lista"},</span>
+<span class="ln">		{"pagos", "http://127.0.0.1:8201/salud/lista"},</span>
+<span class="ln">		{"inventario", "http://127.0.0.1:8202/salud/lista"},</span>
+<span class="ln">		{"envios", "http://127.0.0.1:8203/salud/lista"},</span>
+<span class="ln">		{"notificaciones", "http://127.0.0.1:8204/salud/lista"},</span>
+<span class="ln">	}</span>
+<span class="ln"></span>
+<span class="ln">	inicio := time.Now()</span>
+<span class="ln">	for _, s := range servicios {</span>
+<span class="ln">		t0 := time.Now()</span>
+<span class="ln">		resp, err := http.Get(s.url)</span>
+<span class="ln">		ms := time.Since(t0).Round(time.Millisecond).Milliseconds()</span>
+<span class="ln">		if err != nil {</span>
+<span class="ln">			fmt.Printf("%-15s %-5s %5d ms  %v\n", s.nombre, "error", ms, err)</span>
+<span class="ln">			continue</span>
+<span class="ln">		}</span>
+<span class="ln">		resp.Body.Close()</span>
+<span class="ln">		fmt.Printf("%-15s %-5d %5d ms\n", s.nombre, resp.StatusCode, ms)</span>
+<span class="ln">	}</span>
+<span class="ln">	fmt.Printf("total: %.2f s\n", time.Since(inicio).Seconds())</span>
+<span class="ln">}</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 36 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>No hace falta entender cada línea todavía: el capítulo 2 explica los structs y los slices, y el 3, el <code>if err != nil</code>. Lo que sí se ve es la forma:</p><ul><li>Hay una lista de cinco servicios y un solo <code>for</code> que los recorre uno tras otro.</li><li><code>http.Get</code> pide la dirección y <b>espera</b> a que el servicio conteste. Ese <code>http.Get</code> viene de la biblioteca estándar: para un cliente HTTP no hace falta instalar nada.</li><li>Un <code>503</code> no es un error de red: hubo respuesta. Por eso el código revisa por un lado el error (la conexión falló) y por otro el código de estado.</li><li>Cada línea imprime el nombre, el código y los milisegundos con el mismo formato que usará el resto del curso.</li></ul><p>Con el simulador corriendo en otra terminal, la salida es esta (las milésimas cambian un poco de una corrida a otra):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">pedidos         200     125 ms</span>
+<span class="ln">pagos           200     251 ms</span>
+<span class="ln">inventario      200      82 ms</span>
+<span class="ln">envios          503     201 ms</span>
+<span class="ln">notificaciones  200     902 ms</span>
+<span class="ln">total: 1.56 s</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La suma es el punto: 120 + 250 + 80 + 200 + 900 son 1.550 ms, <b>unos 1,55 s</b>. El verificador espera a que cada servicio responda antes de preguntar por el siguiente, de modo que si <code>notificaciones</code> tarda 900 ms, <code>pedidos</code> y los demás esperan su turno aunque no dependan de ella. Es el mismo problema de una caja con una sola fila: da igual que haya cinco cajeros libres.</p></div><figure class="fig fig-comparacion" id="01-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 330" style="min-width:760px" role="img" aria-label="El verificador secuencial en una línea de tiempo. Los cinco servicios se piden uno tras otro: pedidos 120 milisegundos, pagos 250, inventario 80, envios 200 y devuelve 503, notificaciones 900. Cada barra empieza cuando termina la anterior, así que el total es la suma: unos 1,55 segundos. Mientras uno responde, los otros cuatro esperan su turno.">
+<defs><marker id="f01d6-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="150" y="52" class="t t-s t-mono" text-anchor="end">pedidos</text>
+<rect x="160" y="34" width="700" height="28" rx="4" class="caja" style="fill:none;stroke:var(--line);stroke-dasharray:2 4"/>
+<rect x="160.0" y="34" width="52.5" height="28" rx="4" class="c-apl" />
+<text x="218.5" y="53" class="t t-xs t-mono" text-anchor="start">120 ms · 200</text>
+<text x="150" y="96" class="t t-s t-mono" text-anchor="end">pagos</text>
+<rect x="160" y="78" width="700" height="28" rx="4" class="caja" style="fill:none;stroke:var(--line);stroke-dasharray:2 4"/>
+<rect x="212.5" y="78" width="109.4" height="28" rx="4" class="c-apl" />
+<text x="220.5" y="97" class="t t-xs t-mono" text-anchor="start">250 ms · 200</text>
+<text x="150" y="140" class="t t-s t-mono" text-anchor="end">inventario</text>
+<rect x="160" y="122" width="700" height="28" rx="4" class="caja" style="fill:none;stroke:var(--line);stroke-dasharray:2 4"/>
+<rect x="321.9" y="122" width="35.0" height="28" rx="4" class="c-apl" />
+<text x="362.9" y="141" class="t t-xs t-mono" text-anchor="start">80 ms · 200</text>
+<text x="150" y="184" class="t t-s t-mono" text-anchor="end">envios</text>
+<rect x="160" y="166" width="700" height="28" rx="4" class="caja" style="fill:none;stroke:var(--line);stroke-dasharray:2 4"/>
+<rect x="356.9" y="166" width="87.5" height="28" rx="4" class="caja" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+<text x="364.9" y="185" class="t t-xs t-mono" text-anchor="start">200 ms · 503</text>
+<text x="150" y="228" class="t t-s t-mono" text-anchor="end">notificaciones</text>
+<rect x="160" y="210" width="700" height="28" rx="4" class="caja" style="fill:none;stroke:var(--line);stroke-dasharray:2 4"/>
+<rect x="444.4" y="210" width="393.8" height="28" rx="4" class="c-apl" />
+<text x="452.4" y="229" class="t t-xs t-mono" text-anchor="start">900 ms · 200</text>
+<line x1="160" y1="252" x2="860" y2="252" class="ln"/>
+<line x1="160.0" y1="248" x2="160.0" y2="256" class="ln"/>
+<text x="160.0" y="272" class="t t-xs t-m" text-anchor="middle">0 s</text>
+<line x1="378.8" y1="248" x2="378.8" y2="256" class="ln"/>
+<text x="378.8" y="272" class="t t-xs t-m" text-anchor="middle">0,5 s</text>
+<line x1="597.5" y1="248" x2="597.5" y2="256" class="ln"/>
+<text x="597.5" y="272" class="t t-xs t-m" text-anchor="middle">1,0 s</text>
+<line x1="816.2" y1="248" x2="816.2" y2="256" class="ln"/>
+<text x="816.2" y="272" class="t t-xs t-m" text-anchor="middle">1,5 s</text>
+<line x1="160" y1="292" x2="838.1" y2="292" class="ln" marker-end="url(#f01d6-a)"/>
+<text x="164" y="310" class="t t-s t-b" text-anchor="start">unos 1,55 s: la suma de las cinco esperas</text>
+</svg></div><figcaption><b>El verificador secuencial en una línea de tiempo.</b> Cada barra empieza cuando termina la anterior: pedidos (120 ms), pagos (250), inventario (80), envios (200, y es el 503 en naranja) y notificaciones (900). El total es la suma, unos 1,55 s. Los cuatro servicios más rápidos esperan a que termine el más lento.</figcaption></figure><div class="prose"><p>Aquí hay un detalle importante. Si el último servicio tarda mucho, Gonzalo espera igual; si el primero no responde nunca, <code>http.Get</code> <b>no tiene plazo</b> y se queda esperando. Esos dos problemas (la espera en fila y la espera sin plazo) son los que el curso va resolviendo: la espera en fila, con goroutines en el <a href="https://aaramirez.github.io/go/05-goroutines.html" target="_blank" rel="noopener">capítulo 5</a>, donde el mismo programa baja a unos 0,9 s (lo que tarda el más lento); la espera sin plazo, con <code>context</code> en el <a href="https://aaramirez.github.io/go/07-context-y-sincronizacion.html" target="_blank" rel="noopener">capítulo 7</a>.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Corre el verificador secuencial y mide la suma</h3></div><p>Necesitas <b>dos terminales</b> abiertas en la raíz del proyecto <code>verificador-go</code> (la carpeta de la práctica anterior). En la primera, el simulador; en la segunda, el verificador. El simulador se detiene con Ctrl+C.</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go run ./cmd/simulador</code><button type="button" class="copiar">Copiar</button></div></div></div><p>En la segunda terminal:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go run ./cap01-por-que-go/secuencial</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En la segunda terminal, mira las cinco líneas y la de <code>total</code>.</span></li><li><span>Corre el verificador dos o tres veces y compara los milisegundos de cada línea.</span></li><li><span>Suma a mano las cinco demoras de la tabla y compara con el <code>total</code>.</span></li><li><span>Detén el simulador con Ctrl+C y vuelve a correr el verificador: lee el mensaje de cada línea.</span></li></ol><p><b>Qué observar:</b> con el simulador en marcha, <code>pedidos</code>, <code>pagos</code>, <code>inventario</code> y <code>notificaciones</code> responden 200 y <code>envios</code> responde 503; el total ronda 1,55 s (en esta máquina salió 1,56 s) y es la suma de las demoras, porque las espera una tras otra. Las milésimas cambian entre corridas. Con el simulador detenido, cada línea dice <code>error</code>, tarda unos pocos milisegundos y trae el mensaje de red de tu sistema operativo: en Windows termina en <code>connectex: No connection could be made because the target machine actively refused it</code>, y en macOS y Linux, en <code>connect: connection refused</code>. El capítulo 3 explica ese error. Nota que el programa no se detuvo: siguió con el siguiente servicio y el total quedó en una centésima de segundo.</p></div><div class="ml"><b>En la práctica</b><p><b>Cómo se elige y se fija la versión de Go en un proyecto.</b> Un equipo no usa «la última» sin pensar: elige entre las dos versiones con soporte. Hoy son Go 1.27 y Go 1.26; cuando salga la 1.28, la 1.26 queda sin soporte. El archivo <code>go.mod</code> del proyecto dice cuál es la versión mínima (el verificador de Gonzalo pide <code>go 1.25</code>), así que <code>go build</code> avisa si el compilador es más viejo. Y como Go promete compatibilidad, subir de 1.25 a 1.27 casi nunca obliga a cambiar el código: lo normal es actualizar, correr las pruebas (capítulo 8) y listo. Para ver las novedades de cada versión, el equipo lee las notas oficiales de <a href="https://go.dev/doc/devel/release" target="_blank" rel="noopener">go.dev/doc/devel/release</a>.</p></div></section>
+<section><h2>Lo que te llevas</h2><div class="prose"><p><b>La simplicidad como decisión de diseño: menos formas de hacer lo mismo, código que cualquiera del equipo puede leer.</b> Go nació en Google en 2007 porque compilar tardaba 45 minutos, el código era difícil de leer y los servidores tenían muchos núcleos. Tres ingenieros (Griesemer, Pike y Thompson) tomaron de C la sintaxis, de Pascal y Modula las declaraciones y los paquetes, y de CSP la concurrencia, y renunciaron a la herencia, las excepciones, la sobrecarga y, hasta Go 1.18, los genéricos. Con Go 1.0 (2012) prometieron que los programas viejos seguirían compilando. El primer programa tiene un paquete <code>main</code> y una función <code>main</code>, y <code>go run</code> lo compila y lo corre. El verificador secuencial, con unos 1,55 s, es el punto de partida del curso: el <a href="https://aaramirez.github.io/go/02-el-lenguaje.html" target="_blank" rel="noopener">próximo capítulo</a> enseña los tipos, structs y colecciones con los que se va a estructurar.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Cuáles eran los tres problemas que Go quería resolver en Google?</summary><p>Las compilaciones lentas (45 minutos en 2007 para un programa grande), el código difícil de leer y de cambiar a gran escala, y la dificultad de aprovechar servidores con muchos núcleos conectados en red.</p></details><details><summary>¿Por qué compila tan rápido Go comparado con C++?</summary><p>Porque las dependencias son explícitas y no tienen ciclos, porque importar algo sin usarlo es un error, y porque cada paquete se compila una vez a un objeto que ya trae los tipos de sus dependencias: el compilador no vuelve a leer su código.</p></details><details><summary>¿Qué decidió Go dejar fuera y qué ofrece en su lugar?</summary><p>La herencia (composición e interfaces), las excepciones (errores como valores), la sobrecarga de métodos (un nombre, un método), los genéricos hasta Go 1.18 y los bucles <code>while</code> y <code>foreach</code> (solo <code>for</code>).</p></details><details><summary>¿Qué promete la compatibilidad de Go 1?</summary><p>Que un programa escrito según la especificación de Go 1 siga compilando y corriendo, sin cambios, durante toda la vida de esa especificación. Es compatibilidad de código fuente, no de binarios.</p></details><details><summary>¿Qué diferencia hay entre <code>go run</code> y <code>go build</code>?</summary><p><code>go run</code> compila y ejecuta de una vez, dejando el binario en una carpeta temporal; <code>go build</code> compila y deja el binario en tu carpeta para que lo entregues.</p></details><details><summary>¿Por qué el verificador secuencial tarda unos 1,55 s?</summary><p>Porque revisa los servicios uno tras otro y espera la respuesta de cada uno antes de pasar al siguiente: el total es la suma de las demoras (120 + 250 + 80 + 200 + 900 ms).</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es el sistema operativo Plan 9 y qué ideas suyas llegaron a Go?<small>Pista: busca «Plan 9 from Bell Labs» y «Go Plan 9 influence».</small></li><li>¿Qué es UTF-8, por qué lo diseñaron Thompson y Pike y qué problema resolvía?<small>Pista: busca «UTF-8 history Pike Thompson».</small></li><li>¿Qué quiere decir que el compilador de Go está «escrito en Go», y cómo se compila la primera vez?<small>Pista: busca «bootstrap compiler Go 1.4».</small></li><li>¿Qué fue el lenguaje Limbo, de dónde sacó Go sus canales y qué diferencias tienen?<small>Pista: busca «Limbo language Inferno channels».</small></li><li>¿Cuándo es una excepción a la promesa de compatibilidad de Go 1?<small>Pista: lee la sección «Expectations» de la página de compatibilidad.</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://go.dev/talks/2012/splash.article" target="_blank" rel="noopener">Go at Google: Language Design in the Service of Software Engineering <small>el artículo de Rob Pike (2012) con las cifras de compilación, en inglés</small></a><a class="vid" href="https://commandcenter.blogspot.com/2012/06/less-is-exponentially-more.html" target="_blank" rel="noopener">Less is exponentially more <small>Rob Pike, 2012: la espera de una compilación de 45 minutos que dio origen a Go y lo que dejó fuera, en inglés</small></a><a class="vid" href="https://go.dev/doc/faq" target="_blank" rel="noopener">Preguntas frecuentes sobre Go <small>la historia del proyecto y por qué no hay herencia, excepciones ni sobrecarga, en inglés</small></a><a class="vid" href="https://go.dev/blog/go1" target="_blank" rel="noopener">Go version 1 is released <small>el anuncio de Go 1.0 (28 de marzo de 2012), en inglés</small></a><a class="vid" href="https://go.dev/doc/go1compat" target="_blank" rel="noopener">Go 1 and the Future of Go Programs <small>la promesa de compatibilidad completa, en inglés</small></a><a class="vid" href="https://go.dev/doc/devel/release" target="_blank" rel="noopener">Versiones de Go <small>la política de soporte y las notas de cada versión, en inglés</small></a><a class="vid" href="https://go.dev/tour/" target="_blank" rel="noopener">Una gira por Go <small>el tutorial interactivo oficial, que corre en el navegador</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="01-lab-1"]');
+  const $=s=>raiz.querySelector(s);
+
+  // Modelo ilustrativo: segundos de compilación desde cero por millón de líneas, y cuánto se rehace tras cambiar un archivo.
+  const LINEAS=[50000,500000,2000000,10000000];
+  const NOMBRES=["Go","Java","C++"];
+  const IDS=["go","java","cpp"];
+  const POR_MILLON={go:25,java:240,cpp:2400};      // desde cero
+  function segundos(id,tam,modo){
+    const millones=LINEAS[tam]/1e6;
+    const cero=POR_MILLON[id]*millones;
+    if(modo==="cero")return cero;
+    // Tras cambiar un archivo: Go recompila el paquete y los que lo importan; Java, las clases afectadas;
+    // C++, todos los archivos que incluyen la cabecera cambiada.
+    if(id==="go")return 1.2+cero*0.002;
+    if(id==="java")return 4+cero*0.01;
+    return cero*0.04;
+  }
+  function fmt(s){
+    if(s<10)return s.toFixed(1).replace(".",",")+" s";
+    if(s<60)return Math.round(s)+" s";
+    const m=Math.floor(s/60),r=Math.round(s-m*60);
+    if(m<60)return m+" min "+(r<10?"0":"")+r+" s";
+    const h=Math.floor(m/60);return h+" h "+(m-h*60)+" min";
+  }
+  const estado={t:0,corre:false,pausa:false,previo:0,total:{}};
+  function leer(){
+    const tam=+$("#g1l1-tam").value,modo=$("#g1l1-modo").value;
+    const tot={};IDS.forEach(id=>tot[id]=segundos(id,tam,modo));
+    estado.total=tot;
+    estado.max=Math.max(tot.go,tot.java,tot.cpp);
+    estado.vel=+$("#g1l1-vel").value;
+  }
+  function leyenda(html){const o=$("#g1l1-out");o.textContent="";const s=document.createElement("span");s.innerHTML=html;o.appendChild(s);}
+  function dibujar(){
+    IDS.forEach((id,i)=>{
+      const tot=estado.total[id];
+      const hecho=Math.min(estado.t,tot);
+      const b=$("#g1l1-b-"+id);
+      b.style.width=(hecho/estado.max*100)+"%";
+      b.className="g1l1-rel"+(hecho>=tot&&estado.t>0?" g1l1-fin":"");
+      const lab=$("#g1l1-t-"+id);
+      lab.innerHTML=(hecho>=tot&&estado.t>0?"listo":"compilando…")+"<small>"+fmt(hecho)+" de "+fmt(tot)+"</small>";
+      if(estado.t===0)lab.innerHTML="por compilar<small>tardará "+fmt(tot)+"</small>";
+    });
+    $("#g1l1-reloj").innerHTML=fmt(Math.min(estado.t,estado.max))+"<small>reloj simulado</small>";
+  }
+  function resumen(){
+    const t=estado.total;
+    const veces=(a,b)=>{const r=a/b;return r>=10?Math.round(r):r.toFixed(1).replace(".",",");};
+    const modo=$("#g1l1-modo").value==="cero"?"desde cero":"tras cambiar un solo archivo";
+    return "<b>Compilando "+modo+" un proyecto de "+$("#g1l1-tam").selectedOptions[0].textContent.split(" (")[0]+".</b> Go: "+fmt(t.go)+". Java: "+fmt(t.java)+" ("+veces(t.java,t.go)+" veces lo de Go). C++: "+fmt(t.cpp)+" ("+veces(t.cpp,t.go)+" veces).";
+  }
+  function reiniciar(){
+    estado.t=0;estado.corre=false;estado.pausa=false;
+    const p=$("#g1l1-pausa");p.setAttribute("aria-pressed","false");p.textContent="Pausa";
+    leer();dibujar();
+    leyenda(resumen()+" Pulsa «Compilar» para ver el reloj correr. Es una simulación.");
+  }
+  function cuadro(ahora){
+    if(!estado.corre)return;
+    if(estado.pausa){estado.previo=ahora;requestAnimationFrame(cuadro);return;}
+    const dt=(ahora-estado.previo)/1000;estado.previo=ahora;
+    estado.t=Math.min(estado.max,estado.t+dt*estado.vel);
+    dibujar();
+    if(estado.t>=estado.max){
+      estado.corre=false;
+      leyenda(resumen()+" <b>Terminó la última.</b> Mientras Go ya había terminado hace rato, C++ seguía compilando; la diferencia crece con el tamaño del proyecto.");
+      return;
+    }
+    requestAnimationFrame(cuadro);
+  }
+  function iniciar(){
+    leer();estado.t=0;estado.corre=true;estado.pausa=false;
+    const p=$("#g1l1-pausa");p.setAttribute("aria-pressed","false");p.textContent="Pausa";
+    estado.previo=performance.now();
+    leyenda(resumen());
+    dibujar();
+    requestAnimationFrame(cuadro);
+  }
+  $("#g1l1-ir").addEventListener("click",iniciar);
+  $("#g1l1-pausa").addEventListener("click",()=>{
+    if(!estado.corre)return;
+    estado.pausa=!estado.pausa;
+    const p=$("#g1l1-pausa");p.setAttribute("aria-pressed",estado.pausa?"true":"false");p.textContent=estado.pausa?"Seguir":"Pausa";
+  });
+  $("#g1l1-rein").addEventListener("click",reiniciar);
+  ["#g1l1-tam","#g1l1-modo","#g1l1-vel"].forEach(s=>$(s).addEventListener("change",reiniciar));
+  reiniciar();
+})();
+</script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="01-lab-2"]');
+  const $=s=>raiz.querySelector(s);
+  const URL_CURSO="https://aaramirez.github.io/go/";
+  const cap=(n,slug,txt)=>'<a href="'+URL_CURSO+slug+'.html">capítulo '+n+'</a>';
+  // k: v = versión o hito del lenguaje, p = proyecto escrito en Go. anio: fecha como año decimal (a escala).
+  const HITOS=[
+    {k:"v",corto:"2007",anio:2007.72,fecha:"21 de septiembre de 2007",nombre:"La pizarra",
+      trajo:["Robert Griesemer, Rob Pike y Ken Thompson empiezan a esbozar las metas de un lenguaje nuevo en una pizarra de Google.","En enero de 2008 Thompson empieza un compilador que genera código C; a mitad de año ya es un proyecto de tiempo completo.","Fuente: la FAQ oficial de Go."],
+      donde:"El " + cap(1,"01-por-que-go") + " cuenta este origen."},
+    {k:"p",corto:"Prometheus",anio:2012.5,fecha:"2012",nombre:"Prometheus",
+      trajo:["Un sistema de monitoreo y alertas que nació en SoundCloud en 2012.","Hoy es un proyecto de la fundación CNCF, escrito en Go."],
+      donde:"El " + cap(10,"10-donde-brilla") + " lo nombra entre la infraestructura escrita en Go."},
+    {k:"v",corto:"2009",anio:2009.86,fecha:"10 de noviembre de 2009",nombre:"Anuncio público",
+      trajo:["Go se vuelve un proyecto público de código abierto.","Entre este anuncio y Go 1.0 pasan casi tres años en los que el lenguaje todavía cambia."],
+      donde:"El " + cap(1,"01-por-que-go") + "."},
+    {k:"v",corto:"Go 1.0",anio:2012.24,fecha:"28 de marzo de 2012",nombre:"Go 1.0",
+      trajo:["Fija el lenguaje y un conjunto de bibliotecas centrales como base estable.","Llega con la promesa de compatibilidad: los programas de Go 1 deben seguir compilando.","Es la primera versión de Go con distribuciones binarias oficiales (Linux, FreeBSD y Mac OS X, según el anuncio)."],
+      donde:"El " + cap(1,"01-por-que-go") + "."},
+    {k:"p",corto:"Docker",anio:2013.2,fecha:"marzo de 2013",nombre:"Docker",
+      trajo:["Se publica como código abierto en marzo de 2013 y populariza los contenedores.","Está escrito en Go."],
+      donde:"El " + cap(10,"10-donde-brilla") + " y, a fondo, el curso de DevOps."},
+    {k:"p",corto:"etcd",anio:2013.45,fecha:"junio de 2013",nombre:"etcd",
+      trajo:["Una base de datos clave-valor para sistemas distribuidos, anunciada en junio de 2013 como parte de CoreOS.","Kubernetes la usa para guardar su estado."],
+      donde:"El " + cap(10,"10-donde-brilla") + "."},
+    {k:"p",corto:"Kubernetes",anio:2014.45,fecha:"junio de 2014",nombre:"Kubernetes",
+      trajo:["El orquestador de contenedores que Google anunció en junio de 2014; su versión 1.0 salió en julio de 2015.","A diferencia de Borg, que está escrito en C++, Kubernetes está escrito en Go."],
+      donde:"El " + cap(10,"10-donde-brilla") + "."},
+    {k:"p",corto:"Terraform",anio:2014.58,fecha:"28 de julio de 2014",nombre:"Terraform",
+      trajo:["Una herramienta de HashiCorp para describir infraestructura como código.","Está escrita en Go."],
+      donde:"El " + cap(10,"10-donde-brilla") + "."},
+    {k:"v",corto:"Go 1.5",anio:2015.63,fecha:"19 de agosto de 2015",nombre:"Go 1.5",
+      trajo:["El compilador y el runtime pasan a estar escritos en Go (con un poco de ensamblador): ya no hace falta un compilador de C.","El recolector de basura es concurrente y las pausas bajan mucho.","<code>GOMAXPROCS</code> vale por omisión el número de núcleos: antes valía 1."],
+      donde:"La concurrencia empieza en el " + cap(5,"05-goroutines") + "."},
+    {k:"v",corto:"Go 1.11",anio:2018.64,fecha:"24 de agosto de 2018",nombre:"Go 1.11",
+      trajo:["Soporte preliminar de los módulos: versiones de dependencias dentro de <code>go.mod</code>, sin tener que trabajar dentro de GOPATH."],
+      donde:"El " + cap(9,"09-herramientas") + "."},
+    {k:"v",corto:"Go 1.13",anio:2019.67,fecha:"3 de septiembre de 2019",nombre:"Go 1.13",
+      trajo:["Envolver errores con <code>%w</code> en <code>fmt.Errorf</code>.","<code>errors.Is</code>, <code>errors.As</code> y <code>errors.Unwrap</code>."],
+      donde:"El " + cap(3,"03-errores-como-valores") + "."},
+    {k:"v",corto:"Go 1.16",anio:2021.13,fecha:"16 de febrero de 2021",nombre:"Go 1.16",
+      trajo:["Los módulos se activan por omisión: <code>GO111MODULE</code> pasa a valer <code>on</code>.","<code>go build</code> y <code>go test</code> ya no modifican <code>go.mod</code> por su cuenta."],
+      donde:"El " + cap(9,"09-herramientas") + "."},
+    {k:"v",corto:"Go 1.18",anio:2022.2,fecha:"15 de marzo de 2022",nombre:"Go 1.18",
+      trajo:["Genéricos: parámetros de tipo y restricciones.","El cambio más grande del lenguaje desde Go 1.0, y compatible hacia atrás."],
+      donde:"El " + cap(4,"04-interfaces-y-genericos") + "."},
+    {k:"v",corto:"Go 1.21",anio:2023.6,fecha:"8 de agosto de 2023",nombre:"Go 1.21",
+      trajo:["<code>log/slog</code>: registros estructurados con niveles.","Las funciones integradas <code>min</code>, <code>max</code> y <code>clear</code>, y el paquete <code>slices</code>."],
+      donde:"El " + cap(10,"10-donde-brilla") + " usa <code>slog</code>."},
+    {k:"v",corto:"Go 1.22",anio:2024.1,fecha:"6 de febrero de 2024",nombre:"Go 1.22",
+      trajo:["Cada vuelta de un <code>for</code> crea variables nuevas: se acaban los errores por compartir la variable del bucle.","Se puede recorrer un entero con <code>for i := range 10</code>.","El enrutador de <code>net/http</code> acepta métodos y comodines, como <code>GET /items/{id}</code>."],
+      donde:"El " + cap(2,"02-el-lenguaje") + " y el " + cap(5,"05-goroutines") + "."},
+    {k:"v",corto:"Go 1.23",anio:2024.62,fecha:"13 de agosto de 2024",nombre:"Go 1.23",
+      trajo:["<code>range</code> sobre funciones: los iteradores."],
+      donde:"Se nombra de pasada en el " + cap(2,"02-el-lenguaje") + "."},
+    {k:"v",corto:"Go 1.24",anio:2025.11,fecha:"11 de febrero de 2025",nombre:"Go 1.24",
+      trajo:["<code>testing.B.Loop</code>: una forma más corta y menos propensa a errores de escribir benchmarks."],
+      donde:"El " + cap(8,"08-pruebas-y-benchmarks") + "."},
+    {k:"v",corto:"Go 1.25",anio:2025.61,fecha:"12 de agosto de 2025",nombre:"Go 1.25",
+      trajo:["<code>sync.WaitGroup.Go</code>: lanzar una goroutine y contarla en una sola llamada.","Es la versión mínima que pide el proyecto <code>verificador-go</code>."],
+      donde:"El " + cap(5,"05-goroutines") + "."},
+    {k:"v",corto:"Go 1.26",anio:2026.11,fecha:"10 de febrero de 2026",nombre:"Go 1.26",
+      trajo:["La función integrada <code>new</code> acepta una expresión como operando: <code>new(valor)</code> crea la variable ya inicializada.","Es la versión anterior con soporte, hoy."],
+      donde:"Las notas completas están en go.dev/doc/go1.26."},
+    {k:"v",corto:"Go 1.27",anio:2026.63,fecha:"19 de agosto de 2026",nombre:"Go 1.27",
+      trajo:["Métodos genéricos: un método puede declarar sus propios parámetros de tipo.","Es la versión vigente en diciembre de 2026 (la última corrección, 1.27.5, es del mismo mes)."],
+      donde:"Las notas completas están en go.dev/doc/go1.27."}
+  ];
+  HITOS.sort((a,b)=>a.anio-b.anio);
+  let actual=Math.max(0,HITOS.findIndex(h=>h.corto==="Go 1.0"));
+  const NS="http://www.w3.org/2000/svg";
+  const mk=(n,at)=>{const e=document.createElementNS(NS,n);for(const k in at)e.setAttribute(k,at[k]);return e;};
+  function eje(){
+    const svg=$("#g1l2-eje");svg.textContent="";
+    const x0=26,x1=614,a0=2007,a1=2027;
+    const X=a=>x0+(a-a0)/(a1-a0)*(x1-x0);
+    svg.appendChild(mk("line",{x1:x0,y1:48,x2:x1,y2:48}));
+    svg.appendChild(mk("line",{x1:x0,y1:104,x2:x1,y2:104}));
+    const tv=mk("text",{x:x0,y:16});tv.textContent="Versiones y hitos del lenguaje";svg.appendChild(tv);
+    const tp=mk("text",{x:x0,y:132});tp.textContent="Proyectos escritos en Go";svg.appendChild(tp);
+    [2007,2012,2017,2022,2027].forEach(a=>{
+      const t=mk("text",{x:X(a),y:76,"text-anchor":"middle"});t.textContent=a;svg.appendChild(t);
+    });
+    HITOS.forEach((h,i)=>{
+      const esV=h.k==="v",y=esV?48:104;
+      const g=mk("g",{class:(esV?"g1l2-v":"g1l2-p")+(i===actual?" g1l2-sel":"")});
+      g.addEventListener("click",()=>{actual=i;pintar();});
+      if(i===actual){
+        g.appendChild(mk("line",{x1:X(h.anio),y1:esV?20:104,x2:X(h.anio),y2:esV?48:132,class:"g1l2-x"}));
+      }
+      g.appendChild(mk("circle",{cx:X(h.anio),cy:y,r:i===actual?8:5}));
+      if(i===actual){
+        const t=mk("text",{x:Math.min(Math.max(X(h.anio),50),590),y:esV?36:96,"text-anchor":"middle"});
+        t.textContent=h.corto;g.appendChild(t);
+      }
+      svg.appendChild(g);
+    });
+  }
+  function botones(){
+    const cont=$("#g1l2-btns");cont.textContent="";
+    HITOS.forEach((h,i)=>{
+      const b=document.createElement("button");b.type="button";b.textContent=h.corto;
+      if(h.k==="p")b.className="g1l2-proy";
+      b.setAttribute("aria-pressed",i===actual?"true":"false");
+      b.addEventListener("click",()=>{actual=i;pintar();});
+      cont.appendChild(b);
+    });
+  }
+  function leyenda(html){const o=$("#g1l2-out");o.textContent="";const s=document.createElement("span");s.innerHTML=html;o.appendChild(s);}
+  function pintar(){
+    const h=HITOS[actual];
+    botones();eje();
+    $("#g1l2-tit").innerHTML=h.nombre+"<small>"+h.fecha+(h.k==="p"?" · proyecto escrito en Go":"")+"</small>";
+    $("#g1l2-trajo").innerHTML=h.trajo.map(t=>"<li>"+t+"</li>").join("");
+    $("#g1l2-prev").disabled=actual===0;$("#g1l2-next").disabled=actual===HITOS.length-1;
+    const txt=h.anio<2007.8?"Es el punto de partida de la línea: de aquí en adelante, todo pasó después.":
+      "Pasaron unos "+Math.round(Math.max(0,h.anio-2007.72))+" años desde la pizarra de septiembre de 2007.";
+    leyenda("<b>"+h.nombre+" ("+h.fecha+").</b> "+txt+" "+h.donde);
+  }
+  $("#g1l2-prev").addEventListener("click",()=>{if(actual>0){actual--;pintar();}});
+  $("#g1l2-next").addEventListener("click",()=>{if(actual<HITOS.length-1){actual++;pintar();}});
+  pintar();
+})();
+</script>
+</body>
+</html>

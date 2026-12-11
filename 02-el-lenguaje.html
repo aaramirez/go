@@ -1,0 +1,712 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>El lenguaje · Go · Go</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Go, el lenguaje que Google diseñó para servicios de red e infraestructura: simple a propósito, con errores como valores, interfaces implícitas y concurrencia con goroutines y canales, explicada con animaciones.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="el-lenguaje">
+<header class="topbar"><a class="brand" href="index.html"><b>Go</b></a><span class="eyebrow">Curso visual e interactivo · Desarrollo de software</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 02 DE 10</span><h1>El lenguaje: tipos, structs y colecciones</h1><p class="lede">Go no tiene clases ni herencia: tiene structs con métodos, slices que comparten memoria y mapas. Este capítulo recorre esas piezas con el verificador de servicios de Tienda Ejemplo: la ficha de cada servicio es un struct, la lista de resultados es un slice y el conteo de respuestas por código es un mapa. Vas a ver por qué un método puede modificar su struct o solo una copia, y cuándo un `append` toca el arreglo de otro slice.</p></header>
+<section><div class="prose"><p>El verificador de Gonzalo Zambrano sale del capítulo 1 con una pieza improvisada: dos campos sueltos, <code>nombre</code> y <code>url</code>, en un struct sencillo. Para crecer necesita lo que este capítulo enseña. Una <b>ficha</b> por servicio, que anote cuántas veces se revisó y cuántas falló (un struct con métodos). La <b>lista</b> de los cinco resultados de una revisión (un slice). Y el <b>conteo</b> de cuántos servicios dieron 200 y cuántos 503 (un mapa). Al terminar, esas tres piezas tendrán nombre, y sabrás por qué Go no necesita clases para nada de esto.</p><p>Si vienes de Python, JavaScript o Java: la sintaxis te va a parecer familiar en un 80 %. El otro 20 % (el valor cero, los receptores, que un slice comparta memoria con otro) es lo que se explica aquí despacio. Lo que es común a todos los lenguajes (qué es una variable, una función o un bucle) está en <a href="https://aaramirez.github.io/fundamentos-programacion/07-funciones.html" target="_blank" rel="noopener">Fundamentos de programación</a> y aquí solo se muestra cómo se escribe en Go.</p></div></section>
+<section><h2>Repaso de la sintaxis en Go: variables, constantes, <code>:=</code>, el valor cero y el control de flujo</h2><div class="prose"><p>Una <b>variable</b> (<i>variable</i>) se declara con <code>var nombre tipo</code>, con el tipo después del nombre, o con <code>:=</code>, la <b>declaración corta</b> (<i>short variable declaration</i>), que declara y asigna a la vez y deja que el compilador deduzca el tipo:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">var intentos int      // vale 0</span>
+<span class="ln">estado := 200         // declara estado como int, valor 200</span>
+<span class="ln">estado = 503          // asignar a una variable que ya existe: sin los dos puntos</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El <code>:=</code> solo funciona dentro de una función; fuera de ellas (a nivel de paquete) se usa <code>var</code>. Las <b>constantes</b> (<i>constants</i>) se declaran con <code>const</code> y no pueden cambiar:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">const (</span>
+<span class="ln">	Listo        = 200</span>
+<span class="ln">	NoDisponible = 503</span>
+<span class="ln">)</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Go es de <b>tipado estático</b> (<i>static typing</i>): cada variable tiene un tipo que se fija al compilar, como en Java y a diferencia de Python o JavaScript. La diferencia con Java es que casi nunca lo escribes, gracias a <code>:=</code>. Los tipos básicos son <code>int</code> (y sus variantes <code>int64</code>, <code>uint8</code>…), <code>float64</code>, <code>string</code>, <code>bool</code> y <code>byte</code>/<code>rune</code> (un <code>rune</code> es un carácter Unicode). Un <code>string</code> es una secuencia de bytes en <b>UTF-8</b> (<i>8-bit Unicode Transformation Format</i>, la forma estándar de guardar texto en bytes) que no se puede modificar: <code>len("añil")</code> es 5 (la <code>ñ</code> ocupa dos bytes) y recorrerla con <code>range</code> da cuatro caracteres. Aquí no hace falta más.</p><h3>El valor cero</h3><p>Una variable declarada sin valor <b>no queda sin inicializar</b>: Go le da su <b>valor cero</b> (<i>zero value</i>), que depende del tipo. Un número vale <code>0</code>, un texto vale <code>""</code>, un <code>bool</code> vale <code>false</code>, y un puntero, un slice, un mapa, una función, un canal (<i>channel</i>, el conducto por el que se pasan datos entre las <b>goroutines</b>, las tareas que Go corre a la vez; capítulos 5 y 6) o una interfaz (<i>interface</i>, una lista de métodos que un tipo puede cumplir; capítulo 4) valen <code>nil</code> (la «nada» de Go, como <code>None</code> en Python o <code>null</code> en JavaScript). En un struct, cada campo vale el cero de su tipo. Es la respuesta de Go a las variables con basura de C y al <code>undefined</code> de JavaScript: siempre sabes cuánto vale.</p></div><figure class="fig fig-esquema" id="02-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 330" style="min-width:760px" role="img" aria-label="El valor cero de cada tipo. Una variable declarada con var y sin valor inicial nunca guarda basura: un número vale 0, un texto vale la cadena vacía, un bool vale false, y un puntero, un slice, un mapa, una función, un canal o una interfaz valen nil. Un struct vale cada uno de sus campos en su valor cero, y un arreglo, cada elemento. Un slice nil sirve con append; un mapa nil se puede leer pero escribir en él produce un pánico.">
+<rect x="10" y="14" width="280" height="104" rx="8" class="c-apl" />
+<text x="150" y="42" class="t t-s t-mono t-b" text-anchor="middle">int, float64</text>
+<text x="150" y="76" class="t t-b t-mono" text-anchor="middle">0</text>
+<text x="150" y="102" class="t t-xs t-m" text-anchor="middle">los números</text>
+<rect x="305" y="14" width="280" height="104" rx="8" class="c-apl" />
+<text x="445" y="42" class="t t-s t-mono t-b" text-anchor="middle">string</text>
+<text x="445" y="76" class="t t-b t-mono" text-anchor="middle">"" (vacío)</text>
+<text x="445" y="102" class="t t-xs t-m" text-anchor="middle">el texto</text>
+<rect x="600" y="14" width="280" height="104" rx="8" class="c-apl" />
+<text x="740" y="42" class="t t-s t-mono t-b" text-anchor="middle">bool</text>
+<text x="740" y="76" class="t t-b t-mono" text-anchor="middle">false</text>
+<text x="740" y="102" class="t t-xs t-m" text-anchor="middle">el booleano</text>
+<rect x="10" y="132" width="280" height="104" rx="8" class="c-tra" />
+<text x="150" y="160" class="t t-s t-mono t-b" text-anchor="middle">*T, []T, map, func</text>
+<text x="150" y="194" class="t t-b t-mono" text-anchor="middle">nil</text>
+<text x="150" y="220" class="t t-xs t-m" text-anchor="middle">puntero, slice, mapa, función</text>
+<rect x="305" y="132" width="280" height="104" rx="8" class="c-red" />
+<text x="445" y="160" class="t t-s t-mono t-b" text-anchor="middle">struct</text>
+<text x="445" y="194" class="t t-b t-mono" text-anchor="middle">cada campo en cero</text>
+<text x="445" y="220" class="t t-xs t-m" text-anchor="middle">Ficha{} es {"", 0, 0}</text>
+<rect x="600" y="132" width="280" height="104" rx="8" class="c-red" />
+<text x="740" y="160" class="t t-s t-mono t-b" text-anchor="middle">[3]int</text>
+<text x="740" y="194" class="t t-b t-mono" text-anchor="middle">[0 0 0]</text>
+<text x="740" y="220" class="t t-xs t-m" text-anchor="middle">cada elemento en cero</text>
+<rect x="10" y="252" width="880" height="64" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good)"/>
+<text x="450" y="276" class="t t-s t-b" text-anchor="middle">Una variable declarada nunca guarda basura: siempre vale algo conocido.</text>
+<text x="450" y="296" class="t t-s" text-anchor="middle">Un slice nil ya sirve con append; un mapa nil se puede leer, pero escribir en él produce un pánico.</text>
+</svg></div><figcaption><b>El valor cero de cada tipo.</b> Seis tarjetas: los números valen 0; el texto, la cadena vacía; el <code>bool</code>, <code>false</code>; los punteros, slices, mapas y funciones, <code>nil</code>; un struct, cada campo en cero; un arreglo, cada elemento en cero. Abajo, las dos consecuencias prácticas: un slice <code>nil</code> sirve con <code>append</code>, y un mapa <code>nil</code> se puede leer pero no escribir.</figcaption></figure><div class="prose"><p>Esto simplifica el código. Un contador declarado así ya sirve:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">var fallas int</span>
+<span class="ln">fallas++ // ahora vale 1</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><h3>El control de flujo</h3><p>Go tiene tres sentencias de control y casi todo cabe en ellas.</p><ul><li><b><code>if</code></b>, sin paréntesis alrededor de la condición y con llaves obligatorias. Puede llevar una instrucción previa, cuyas variables solo existen dentro del <code>if</code>: <code>if n, ok := cuenta[404]; !ok { … }</code>.</li><li><b><code>for</code></b>, el único bucle. Tiene la forma clásica (<code>for i := 0; i &lt; 3; i++</code>), la de condición sola (<code>for hayMas { … }</code>, el <code>while</code> de otros lenguajes), el bucle infinito (<code>for { … }</code>) y el que recorre una colección (<code>for i, x := range lista</code>). Desde Go 1.22 también se puede recorrer un número: <code>for i := range 3</code> da 0, 1 y 2. Y desde esa misma versión, cada vuelta del bucle tiene su propia variable <code>i</code>, con lo que se acabó un error clásico de las funciones que «capturan» la variable del bucle.</li><li><b><code>switch</code></b>, que no cae al caso siguiente por omisión (no hay <code>break</code> por todas partes) y puede no llevar expresión, caso en el que cada <code>case</code> es una condición.</li></ul><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func describir(estado int) (string, bool) {</span>
+<span class="ln">	switch {</span>
+<span class="ln">	case estado == Listo:</span>
+<span class="ln">		return "listo", true</span>
+<span class="ln">	case estado &gt;= 500:</span>
+<span class="ln">		return "caído", false</span>
+<span class="ln">	case estado == 0:</span>
+<span class="ln">		return "sin respuesta", false</span>
+<span class="ln">	default:</span>
+<span class="ln">		return "raro", false</span>
+<span class="ln">	}</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Ese es el código de <code>cap02-el-lenguaje/basico/main.go</code>. No hay paréntesis, ni punto y coma al final de las líneas (el compilador los inserta), y las llaves van en la misma línea que la instrucción: <code>gofmt</code>, que viste en el capítulo 1, lo fuerza. Las funciones se declaran con <code>func</code>, y esta devuelve dos valores a la vez, lo que nos lleva a la siguiente sección.</p></div></section>
+<section><h2>Funciones con varios valores de retorno</h2><div class="prose"><p>En Go una función puede devolver <b>varios valores</b> (<i>multiple return values</i>), y quien la llama los recibe a la vez:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">texto, ok := describir(estado)</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Es la herramienta que usa Go en lugar de las excepciones: una función que puede fallar devuelve su resultado y un <code>error</code> como último valor. Lo que en Python harías con una tupla (<code>return resultado, error</code>) o con <code>try</code>/<code>except</code>, en Go es parte del lenguaje. El capítulo <a href="https://aaramirez.github.io/go/03-errores-como-valores.html" target="_blank" rel="noopener">3</a> se dedica a eso. Mira dos usos en el verificador:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">resp, err := http.Get(s.url)   // dos valores: la respuesta y un error</span>
+<span class="ln">n, hay := cuenta[404]          // dos valores: el valor y si la clave estaba</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Cuando de los valores no quieres uno, lo descartas con el <b>identificador en blanco</b> (<i>blank identifier</i>) <code>_</code>: <code>for _, e := range estados</code> ignora el índice. Go no te deja dejar una variable declarada y sin usar, así que <code>_</code> es la forma de decir «no me importa».</p><p>Las funciones son valores como cualquier otro: se guardan en variables y se pasan a otras funciones, igual que en JavaScript. Una función puede además <b>nombrar sus resultados</b> (<code>func (…) (texto string, ok bool)</code>), lo que sirve como documentación en funciones cortas. Una función que recibe un número variable de argumentos se declara con <code>...</code> (<code>fmt.Println</code> lo hace) y se llama con una lista; no hace falta más por ahora.</p></div></section>
+<section><h2>Structs y métodos: receptores por valor y por puntero</h2><div class="prose"><p>Un <b>struct</b> (<i>struct</i>, estructura) agrupa campos con nombre y tipo. Es el sustituto de las clases:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">type Ficha struct {</span>
+<span class="ln">	Nombre     string</span>
+<span class="ln">	Revisiones int</span>
+<span class="ln">	Fallas     int</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Se crea con un <b>literal</b> (<code>Ficha{Nombre: "envios"}</code>, y los campos que no nombras valen cero) y se accede a sus campos con un punto. En Python una clase junta los datos y los métodos en un solo bloque <code>class</code>; en Go el struct declara solo los datos, y los <b>métodos</b> (<i>methods</i>) se escriben aparte, en cualquier lugar del mismo paquete, como funciones con un <b>receptor</b> (<i>receiver</i>) antes del nombre:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func (f Ficha) Resumen() string {</span>
+<span class="ln">	return fmt.Sprintf("%s: %d revisiones, %d fallas", f.Nombre, f.Revisiones, f.Fallas)</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Aquí <code>(f Ficha)</code> es el receptor: el valor sobre el que se llama el método (el <code>self</code> de Python o el <code>this</code> de JavaScript, pero con un nombre que tú eliges). Se usa así: <code>envios.Resumen()</code>. Lo importante es <b>qué recibe</b> ese receptor, porque hay dos formas.</p><ul><li><b>Receptor por valor</b> (<code>func (f Ficha) …</code>): el método recibe una <b>copia</b> de la ficha. Lo que haga con ella no afecta a la original.</li><li><b>Receptor por puntero</b> (<code>func (f *Ficha) …</code>): el método recibe la <b>dirección</b> de la ficha, y lo que haga con ella sí la cambia.</li></ul></div><div class="analogia"><b>Imagínalo así</b><p>Imagina una ficha de papel de cada servicio en un archivador. Con receptor por valor, le entregas al método una <b>fotocopia</b>: puede tachar lo que quiera en ella, pero el original en el archivador no cambia. Con receptor por puntero, le dices <b>en qué cajón está el original</b>: lo que anote ahí queda anotado.</p></div><div class="prose"><p>La diferencia, con código, es la clave de este capítulo:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// por valor: cambia una copia</span>
+<span class="ln">func (f Ficha) RegistrarMal(ok bool) {</span>
+<span class="ln">	f.Revisiones++</span>
+<span class="ln">	if !ok {</span>
+<span class="ln">		f.Fallas++</span>
+<span class="ln">	}</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">// por puntero: cambia la original</span>
+<span class="ln">func (f *Ficha) Registrar(ok bool) {</span>
+<span class="ln">	f.Revisiones++</span>
+<span class="ln">	if !ok {</span>
+<span class="ln">		f.Fallas++</span>
+<span class="ln">	}</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Y su ejecución (<code>cap02-el-lenguaje/estructuras/main.go</code>):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">envios := Ficha{Nombre: "envios"}</span>
+<span class="ln">envios.RegistrarMal(false)  // no cambia nada: la copia se descarta</span>
+<span class="ln">envios.Registrar(false)     // envios.Revisiones pasa a 1 y envios.Fallas a 1</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div></div><figure class="fig fig-comparacion" id="02-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 360" style="min-width:760px" role="img" aria-label="Receptor por valor frente a receptor por puntero. A la izquierda, con receptor por valor, el método recibe una copia de la ficha: f.Revisiones++ cambia la copia, y la ficha original envios sigue con 0 revisiones. A la derecha, con receptor por puntero, el método recibe la dirección de la ficha: f apunta a envios y f.Revisiones++ cambia la original, que queda con 1 revisión.">
+<defs><marker id="f02d2-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="f02d2-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<rect x="10" y="10" width="430" height="340" rx="8" class="caja" />
+<rect x="460" y="10" width="430" height="340" rx="8" class="caja" />
+<text x="225" y="34" class="t t-s t-mono t-b" text-anchor="middle">func (f Ficha) RegistrarMal(ok bool)</text>
+<text x="675" y="34" class="t t-s t-mono t-b" text-anchor="middle">func (f *Ficha) Registrar(ok bool)</text>
+<text x="225" y="52" class="t t-xs t-m" text-anchor="middle">receptor por valor: recibe una copia</text>
+<text x="675" y="52" class="t t-xs t-m" text-anchor="middle">receptor por puntero: recibe la dirección</text>
+<rect x="30" y="78" width="170" height="74" rx="8" class="c-apl" />
+<text x="115.0" y="110.0" class="t t-xs t-b" text-anchor="middle">envios (la variable)</text>
+<text x="115.0" y="128.0" class="t t-s t-mono" text-anchor="middle">Revisiones: 0</text>
+<rect x="250" y="78" width="170" height="74" rx="8" class="caja" />
+<text x="335.0" y="110.0" class="t t-xs t-b" text-anchor="middle">f (la copia)</text>
+<text x="335.0" y="128.0" class="t t-s t-mono" text-anchor="middle">Revisiones: 0</text>
+<line x1="200" y1="115" x2="250" y2="115" class="ln ln-d" marker-end="url(#f02d2-a)"/>
+<text x="225" y="108" class="t t-xs t-m" text-anchor="middle">copia</text>
+<text x="335" y="176" class="t t-s t-mono" text-anchor="middle">f.Revisiones++</text>
+<rect x="250" y="190" width="170" height="56" rx="8" class="caja" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+<text x="335.0" y="213.0" class="t t-xs t-b" text-anchor="middle">f (la copia)</text>
+<text x="335.0" y="231.0" class="t t-s t-mono" text-anchor="middle">Revisiones: 1</text>
+<rect x="30" y="190" width="170" height="56" rx="8" class="c-apl" />
+<text x="115.0" y="213.0" class="t t-xs t-b" text-anchor="middle">envios</text>
+<text x="115.0" y="231.0" class="t t-s t-mono" text-anchor="middle">Revisiones: 0</text>
+<text x="225" y="280" class="t t-xs t-m" text-anchor="middle">al volver, la copia se descarta</text>
+<rect x="40" y="292" width="360" height="44" rx="8" class="caja" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+<text x="220.0" y="310.0" class="t t-s t-b" text-anchor="middle">envios.Revisiones sigue en 0</text>
+<text x="220.0" y="326.0" class="t t-xs t-m" text-anchor="middle">el cambio se perdió</text>
+<rect x="480" y="78" width="170" height="74" rx="8" class="c-apl" />
+<text x="565.0" y="110.0" class="t t-xs t-b" text-anchor="middle">envios (la variable)</text>
+<text x="565.0" y="128.0" class="t t-s t-mono" text-anchor="middle">Revisiones: 0</text>
+<rect x="700" y="78" width="170" height="74" rx="8" class="caja" />
+<text x="785.0" y="110.0" class="t t-xs t-b" text-anchor="middle">f (un puntero)</text>
+<text x="785.0" y="128.0" class="t t-s t-mono" text-anchor="middle">&amp;envios</text>
+<line x1="700" y1="115" x2="650" y2="115" class="ln" marker-end="url(#f02d2-a)"/>
+<text x="675" y="108" class="t t-xs t-m" text-anchor="middle">apunta</text>
+<text x="785" y="176" class="t t-s t-mono" text-anchor="middle">f.Revisiones++</text>
+<rect x="480" y="190" width="170" height="56" rx="8" class="c-apl" style="fill:var(--good-soft);stroke:var(--good)"/>
+<text x="565.0" y="213.0" class="t t-xs t-b" text-anchor="middle">envios</text>
+<text x="565.0" y="231.0" class="t t-s t-mono" text-anchor="middle">Revisiones: 1</text>
+<rect x="700" y="190" width="170" height="56" rx="8" class="caja" />
+<text x="785.0" y="213.0" class="t t-xs t-b" text-anchor="middle">f (un puntero)</text>
+<text x="785.0" y="231.0" class="t t-s t-mono" text-anchor="middle">&amp;envios</text>
+<line x1="700" y1="218" x2="650" y2="218" class="ln" marker-end="url(#f02d2-a)"/>
+<text x="675" y="280" class="t t-xs t-m" text-anchor="middle">f.Revisiones es (*f).Revisiones: el original</text>
+<rect x="490" y="292" width="360" height="44" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good)"/>
+<text x="670.0" y="310.0" class="t t-s t-b" text-anchor="middle">envios.Revisiones vale 1</text>
+<text x="670.0" y="326.0" class="t t-xs t-m" text-anchor="middle">el cambio quedó en la ficha</text>
+</svg></div><figcaption><b>Receptor por valor frente a receptor por puntero.</b> A la izquierda, <code>RegistrarMal</code>: <code>f</code> es una copia de <code>envios</code>; el <code>f.Revisiones++</code> cambia la copia, y al volver la copia se descarta, así que <code>envios.Revisiones</code> sigue en 0. A la derecha, <code>Registrar</code>: <code>f</code> es un puntero a <code>envios</code>; el <code>f.Revisiones++</code> cambia la original, que queda en 1.</figcaption></figure><div class="prose"><p>El segundo laboratorio te deja elegir el tipo de receptor y mirar qué pasa con la ficha original paso a paso. También muestra algo que sorprende: un método con receptor por puntero no se puede llamar sobre un elemento de un mapa.</p></div><div class="lab" id="02-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Receptor por valor frente a receptor por puntero: cambia uno y mira qué copia se modifica</h3></div><p class="hint">Elige el tipo de receptor de <code>Registrar</code>, dónde vive la ficha y cuántas veces llamas el método. «Paso» avanza una línea: se prepara la llamada, se entrega el receptor (una copia o una dirección), se ejecuta el cuerpo y se vuelve. Mira qué ficha cambia. Con receptor por puntero y la ficha dentro de un mapa, Go ni compila: el laboratorio muestra el error que da el compilador.</p><style>
+[id="02-lab-2"] .g2l2-rot{font:700 .7rem var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:4px}
+[id="02-lab-2"] .g2l2-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
+@media (min-width:880px){[id="02-lab-2"] .g2l2-grid{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}}
+[id="02-lab-2"] .g2l2-cod{font:500 .78rem/1.65 var(--f-mono);font-variant-ligatures:none;background:var(--paper);border-radius:8px;padding:8px 0;margin:0;overflow-x:auto}
+[id="02-lab-2"] .g2l2-ln{display:block;white-space:pre;padding:0 10px;border-left:3px solid transparent}
+[id="02-lab-2"] .g2l2-ln.g2l2-act{background:var(--accent-soft);border-left-color:var(--accent)}
+[id="02-lab-2"] .g2l2-esc{display:grid;gap:8px;min-width:0}
+[id="02-lab-2"] .g2l2-caja{border:1.5px solid var(--line);border-radius:8px;padding:6px 10px;background:var(--card);min-width:0}
+[id="02-lab-2"] .g2l2-caja.g2l2-orig{border-color:var(--accent)}
+[id="02-lab-2"] .g2l2-caja.g2l2-recep{border-color:var(--warm);border-style:dashed}
+[id="02-lab-2"] .g2l2-caja.g2l2-hueco{opacity:.35;border-style:dotted}
+[id="02-lab-2"] .g2l2-caja b{display:block;font:700 .66rem var(--f-display);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+[id="02-lab-2"] .g2l2-campos{display:grid;gap:2px;font:500 .82rem var(--f-mono)}
+[id="02-lab-2"] .g2l2-campos>span{display:flex;justify-content:space-between;gap:10px;padding:1px 6px;border-radius:4px}
+[id="02-lab-2"] .g2l2-campos>span.g2l2-cambio{background:var(--warm-soft);color:var(--warm);font-weight:700}
+[id="02-lab-2"] .g2l2-ptr{font:600 .8rem var(--f-mono);color:var(--accent)}
+[id="02-lab-2"] .g2l2-err{margin:0;font:500 .8rem/1.5 var(--f-mono);background:var(--warm-soft);color:var(--warm);border-left:4px solid var(--warm);border-radius:6px;padding:8px 10px;white-space:pre-wrap}
+[id="02-lab-2"] .g2l2-btns button{font-size:.82rem;padding:5px 10px}
+</style>
+<div class="opciones">
+  <label>Receptor del método Registrar
+    <select id="g2l2-rec" aria-label="Tipo de receptor">
+      <option value="valor">por valor: (f Ficha)</option>
+      <option value="puntero" selected>por puntero: (f *Ficha)</option>
+    </select></label>
+  <label>Dónde vive la ficha
+    <select id="g2l2-donde" aria-label="Dónde vive la ficha">
+      <option value="var" selected>una variable: envios</option>
+      <option value="slice">un elemento de un slice: lista[0]</option>
+      <option value="mapa">un elemento de un mapa: fichas["envios"]</option>
+      <option value="temp">un valor temporal: Ficha{…}</option>
+    </select></label>
+  <label>La llamada
+    <select id="g2l2-ok" aria-label="Argumento de la llamada">
+      <option value="false" selected>Registrar(false): el servicio falló</option>
+      <option value="true">Registrar(true): el servicio respondió bien</option>
+    </select></label>
+  <label>Velocidad
+    <select id="g2l2-vel" aria-label="Velocidad de la animación">
+      <option value="1700">Lenta</option><option value="1100" selected>Normal</option><option value="550">Rápida</option>
+    </select></label>
+</div>
+<div class="btns g2l2-btns">
+  <button type="button" id="g2l2-paso">Paso</button>
+  <button type="button" id="g2l2-play" class="primary" aria-pressed="false">Iniciar</button>
+  <button type="button" id="g2l2-rein">Reiniciar</button>
+</div>
+<div class="g2l2-grid">
+  <div><span class="g2l2-rot">Código</span><pre class="g2l2-cod" id="g2l2-cod" aria-label="Código del método y de la llamada"></pre></div>
+  <div class="g2l2-esc">
+    <div class="g2l2-caja g2l2-orig" id="g2l2-orig"><b id="g2l2-orig-t"></b><div class="g2l2-campos" id="g2l2-orig-c"></div></div>
+    <div class="g2l2-caja g2l2-recep g2l2-hueco" id="g2l2-rec-caja"><b id="g2l2-rec-t">El receptor f (todavía no existe)</b><div class="g2l2-campos" id="g2l2-rec-c"></div></div>
+  </div>
+</div>
+<pre class="g2l2-err" id="g2l2-err" hidden></pre>
+<div class="readout texto" aria-live="polite"><span id="g2l2-out"></span></div></div><div class="prose"><p><b>¿Cuál elegir?</b> La regla práctica es esta: usa receptor por puntero si el método <b>modifica</b> el struct, o si el struct es grande (copiarlo cada vez cuesta) o contiene algo que no debe copiarse (un <b>mutex</b>, de <i>mutual exclusion</i>, exclusión mutua: un candado que deja pasar a una sola goroutine a la vez, como verás en el capítulo 7). Usa receptor por valor para structs pequeños que el método solo lee. Y sé consistente: si un método de un tipo usa puntero, lo normal es que todos lo usen. Cuando llamas un método con receptor por puntero sobre una variable, Go toma la dirección por ti (<code>envios.Registrar(false)</code> es lo mismo que <code>(&amp;envios).Registrar(false)</code>).</p><p>Dos propiedades más de los structs. Son <b>valores</b>: asignar un struct a otra variable copia todos sus campos (<code>copia := envios</code>). Y son <b>comparables</b> con <code>==</code> si todos sus campos lo son. Un struct no tiene constructor: por convención se escribe una función <code>NuevaFicha(…)</code> que devuelve una <code>Ficha</code> o un <code>*Ficha</code> ya lista.</p></div></section>
+<section><h2>Punteros sin aritmética y el análisis de escape</h2><div class="prose"><p>Un <b>puntero</b> (<i>pointer</i>) es un valor que guarda la dirección de otra variable. <code>&amp;x</code> da la dirección de <code>x</code>, y <code>*p</code> es la variable a la que apunta <code>p</code>. Si vienes de C, la diferencia es que <b>Go no tiene aritmética de punteros</b>: no puedes sumarle uno a un puntero para «avanzar a la siguiente celda». Un puntero solo apunta a una variable, y con eso se evitan clases enteras de errores. Un puntero que no apunta a nada vale <code>nil</code>, y desreferenciarlo produce un <b>pánico</b> (<i>panic</i>, un error que detiene el programa, capítulo 3). Para campos y métodos, Go desreferencia por ti: <code>p.Revisiones</code> es lo mismo que <code>(*p).Revisiones</code>. Desde Go 1.26, la función integrada <code>new</code> acepta además una expresión con el valor inicial, por ejemplo <code>new(42)</code> crea un entero ya valiendo 42 y devuelve su dirección.</p><p>Si has programado en C, sabrás que devolver la dirección de una variable local es un error: la variable desaparece al volver la función. En Go es perfectamente legal:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func alMonticulo() *punto {</span>
+<span class="ln">	p := punto{3, 4}</span>
+<span class="ln">	return &amp;p // legal: p sobrevive a la función</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La razón es el <b>análisis de escape</b> (<i>escape analysis</i>). El compilador mira si la dirección de una variable «escapa» de la función. Si no escapa, la variable vive en la <b>pila</b> (<i>stack</i>), la memoria rápida de cada llamada que se libera sola al volver. Si escapa, el compilador la pone en el <b>montículo</b> (<i>heap</i>), la memoria compartida que limpia el <b>recolector de basura</b> (<i>garbage collector</i>) cuando nadie la usa. Tú no escribes nada para esto: no hay <code>malloc</code> ni <code>free</code>. Qué es la pila y el montículo y cómo se organizan está en <a href="https://aaramirez.github.io/arquitectura-del-computador/07-funciones-y-pila.html" target="_blank" rel="noopener">Arquitectura del computador</a>; cómo trabaja el recolector, en <a href="https://aaramirez.github.io/compiladores/13-recoleccion-de-basura.html" target="_blank" rel="noopener">Compiladores</a>.</p></div><figure class="fig fig-arquitectura" id="02-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 350" style="min-width:760px" role="img" aria-label="Pila y montículo según el análisis de escape. A la izquierda, la pila: el marco de main guarda a, una copia del punto 1,2 que devuelve enLaPila, y b, un puntero. enLaPila tuvo su propio marco, que desaparece al volver. A la derecha, el montículo: la variable p de alMonticulo vale 3,4 y vive ahí porque su dirección sale de la función; b apunta a ella. El compilador lo decide solo y lo informa con go build -gcflags=-m como moved to heap: p.">
+<defs><marker id="f02d3-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<rect x="10" y="10" width="400" height="262" rx="8" class="caja" />
+<rect x="490" y="10" width="400" height="262" rx="8" class="caja" />
+<text x="210" y="34" class="t t-s t-b" text-anchor="middle">La pila (rápida, se libera sola)</text>
+<text x="690" y="34" class="t t-s t-b" text-anchor="middle">El montículo (lo libera el recolector)</text>
+<rect x="40" y="54" width="340" height="94" rx="8" class="c-apl" />
+<text x="210.0" y="83.0" class="t t-xs t-b" text-anchor="middle">marco de main</text>
+<text x="210.0" y="105.0" class="t t-s t-mono" text-anchor="middle">a := enLaPila()   →   {1 2}</text>
+<text x="210.0" y="127.0" class="t t-s t-mono" text-anchor="middle">b := alMonticulo()   →   dirección</text>
+<rect x="40" y="164" width="340" height="70" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="210.0" y="192.0" class="t t-xs t-b" text-anchor="middle">marco de enLaPila (ya terminó)</text>
+<text x="210.0" y="214.0" class="t t-s t-mono" text-anchor="middle">p := punto{1, 2}   se copió a a</text>
+<rect x="540" y="60" width="300" height="76" rx="8" class="c-tra" />
+<text x="690.0" y="91.0" class="t t-xs t-b" text-anchor="middle">variable p de alMonticulo</text>
+<text x="690.0" y="113.0" class="t t-s t-mono" text-anchor="middle">punto{3, 4}</text>
+<path d="M 380 124 C 450 124 450 98 540 98" class="ln" marker-end="url(#f02d3-a)"/>
+<text x="460" y="78" class="t t-xs t-m" text-anchor="middle">b apunta</text>
+<text x="690" y="164" class="t t-s t-mono k-warm" text-anchor="middle">moved to heap: p</text>
+<text x="690" y="186" class="t t-xs t-m" text-anchor="middle">porque devolvemos &amp;p: la variable</text>
+<text x="690" y="202" class="t t-xs t-m" text-anchor="middle">tiene que vivir más que la función</text>
+<rect x="10" y="288" width="880" height="52" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good)"/>
+<text x="450" y="311" class="t t-s t-b" text-anchor="middle">No hay malloc ni free: tú escribes &amp;p, y el compilador decide en qué lado vive p.</text>
+<text x="450" y="329" class="t t-xs t-m" text-anchor="middle">Se ve con go build -gcflags=-m.</text>
+</svg></div><figcaption><b>Pila y montículo según el análisis de escape.</b> A la izquierda, la pila: <code>main</code> guarda <code>a</code>, una copia del punto <code>{1 2}</code> que devolvió <code>enLaPila</code>, y <code>b</code>, un puntero. El marco de <code>enLaPila</code> ya terminó. A la derecha, el montículo: la variable <code>p</code> de <code>alMonticulo</code> vive ahí, porque se devolvió su dirección, y <code>b</code> apunta a ella. El compilador lo informa con <code>moved to heap: p</code>.</figcaption></figure><div class="prose"><p>Puedes ver lo que decide el compilador con una opción de <code>go build</code>. La práctica de este capítulo lo hace con <code>cap02-el-lenguaje/escape/main.go</code>. Para el día a día, lo que importa es: <b>no te preocupes por pila o montículo</b> al escribir; si el programa es lento por exceso de memoria en el montículo, los perfiles del capítulo 8 lo mostrarán.</p></div></section>
+<section><h2>Arreglos y slices: longitud, capacidad y <code>append</code></h2><div class="prose"><p>Un <b>arreglo</b> (<i>array</i>) tiene un tamaño fijo que forma parte de su tipo: <code>[5]string</code> y <code>[4]string</code> son tipos distintos. Es un valor: asignarlo a otra variable copia todo. Casi nunca se usan directamente; sirven de almacén para los slices.</p><p>Un <b>slice</b> (<i>slice</i>, porción de un arreglo) es lo que sí se usa para listas. Es una <b>vista</b> de un arreglo, y por dentro es un pequeño struct de tres valores: un <b>puntero</b> al primer elemento que ve, su <b>longitud</b> (<i>length</i>, cuántos elementos tiene, <code>len</code>) y su <b>capacidad</b> (<i>capacity</i>, hasta dónde podría crecer sin salirse del arreglo, <code>cap</code>). La capacidad cuenta desde el primer elemento del slice hasta el final del arreglo.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">arreglo := [5]string{"pedidos", "pagos", "inventario", "envios", "notificaciones"}</span>
+<span class="ln">a := arreglo[1:3]   // pagos, inventario: len 2, cap 4</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p><code>arreglo[1:3]</code> no copia nada: crea un slice que apunta a la celda 1, con longitud 2. Su capacidad es 4 porque desde la celda 1 hasta el final del arreglo hay cuatro. Por eso, cambiar un elemento del slice cambia el arreglo:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">a[0] = "PAGOS"</span>
+<span class="ln">fmt.Println(arreglo[1]) // PAGOS: comparten memoria</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p><code>append</code> agrega elementos, y aquí está el comportamiento que más sorprende. Si el slice <b>tiene capacidad de sobra</b>, <code>append</code> escribe en el mismo arreglo, aunque eso pise datos de otro slice. Si <b>no cabe</b>, Go reserva un arreglo nuevo más grande, copia los elementos y el slice pasa a apuntar al nuevo; el arreglo viejo no se toca.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">a = append(a, "n1")   // cabe (len 2, cap 4): escribe en arreglo[3] y pisa "envios"</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div></div><figure class="fig fig-esquema" id="02-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 480" style="min-width:760px" role="img" aria-label="Un slice es un puntero, una longitud y una capacidad sobre un arreglo. Arriba, a := arreglo[1:3] sobre un arreglo de cinco servicios (ped, pag, inv, env, not): el slice apunta a la celda 1, tiene longitud 2 y capacidad 4. En medio, el primer append cabe y escribe sobre la celda 3 del arreglo original, pisando env. Abajo, cuando la longitud llega a la capacidad, el siguiente append no cabe: Go reserva un arreglo nuevo de capacidad 8, copia los elementos y el slice deja de compartir el arreglo con arreglo.">
+<defs><marker id="f02d4-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-s t-mono t-b" text-anchor="start">1. a := arreglo[1:3]</text>
+<text x="140" y="62" class="t t-s t-mono t-b" text-anchor="end">arreglo</text>
+<rect x="150" y="40" width="70" height="34" rx="4" class="caja" />
+<text x="185.0" y="61.0" class="t t-s t-mono" text-anchor="middle">ped</text>
+<text x="185.0" y="36" class="t t-xs t-m" text-anchor="middle">0</text>
+<rect x="220" y="40" width="70" height="34" rx="4" class="c-apl" />
+<text x="255.0" y="61.0" class="t t-s t-mono" text-anchor="middle">pag</text>
+<text x="255.0" y="36" class="t t-xs t-m" text-anchor="middle">1</text>
+<rect x="290" y="40" width="70" height="34" rx="4" class="c-apl" />
+<text x="325.0" y="61.0" class="t t-s t-mono" text-anchor="middle">inv</text>
+<text x="325.0" y="36" class="t t-xs t-m" text-anchor="middle">2</text>
+<rect x="360" y="40" width="70" height="34" rx="4" class="caja" />
+<text x="395.0" y="61.0" class="t t-s t-mono" text-anchor="middle">env</text>
+<text x="395.0" y="36" class="t t-xs t-m" text-anchor="middle">3</text>
+<rect x="430" y="40" width="70" height="34" rx="4" class="caja" />
+<text x="465.0" y="61.0" class="t t-s t-mono" text-anchor="middle">not</text>
+<text x="465.0" y="36" class="t t-xs t-m" text-anchor="middle">4</text>
+<rect x="520" y="34" width="150" height="52" rx="8" class="caja" />
+<text x="595.0" y="56.0" class="t t-xs t-b" text-anchor="middle">a</text>
+<text x="595.0" y="72.0" class="t t-xs t-mono" text-anchor="middle">ptr  len 2  cap 4</text>
+<path d="M 520 70 C 480 108 255 118 255 76" class="ln" marker-end="url(#f02d4-a)"/>
+<text x="695" y="58" class="t t-xs t-m" text-anchor="start">len = 2: pag, inv</text>
+<text x="695" y="74" class="t t-xs t-m" text-anchor="start">cap = 4: hasta el final</text>
+<text x="10" y="140" class="t t-s t-mono t-b" text-anchor="start">2. a = append(a, "n1")  cabe: len 2 &lt; cap 4</text>
+<text x="140" y="182" class="t t-s t-mono t-b" text-anchor="end">arreglo</text>
+<rect x="150" y="160" width="70" height="34" rx="4" class="caja" />
+<text x="185.0" y="181.0" class="t t-s t-mono" text-anchor="middle">ped</text>
+<rect x="220" y="160" width="70" height="34" rx="4" class="c-apl" />
+<text x="255.0" y="181.0" class="t t-s t-mono" text-anchor="middle">pag</text>
+<rect x="290" y="160" width="70" height="34" rx="4" class="c-apl" />
+<text x="325.0" y="181.0" class="t t-s t-mono" text-anchor="middle">inv</text>
+<rect x="360" y="160" width="70" height="34" rx="4" class="caja" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+<text x="395.0" y="181.0" class="t t-s t-mono" text-anchor="middle">n1</text>
+<rect x="430" y="160" width="70" height="34" rx="4" class="caja" />
+<text x="465.0" y="181.0" class="t t-s t-mono" text-anchor="middle">not</text>
+<rect x="520" y="154" width="150" height="52" rx="8" class="caja" />
+<text x="595.0" y="176.0" class="t t-xs t-b" text-anchor="middle">a</text>
+<text x="595.0" y="192.0" class="t t-xs t-mono" text-anchor="middle">ptr  len 3  cap 4</text>
+<path d="M 520 190 C 480 228 255 238 255 196" class="ln" marker-end="url(#f02d4-a)"/>
+<text x="695" y="178" class="t t-xs t-m" text-anchor="start">escribió en arreglo[3]:</text>
+<text x="695" y="194" class="t t-xs t-m" text-anchor="start">pisó env: lo comparten</text>
+<text x="10" y="270" class="t t-s t-mono t-b" text-anchor="start">3. a = append(a, "n2"); a = append(a, "n3")  el último no cabe</text>
+<text x="140" y="306" class="t t-s t-mono t-b" text-anchor="end">arreglo</text>
+<rect x="150" y="284" width="70" height="34" rx="4" class="caja" />
+<text x="185.0" y="305.0" class="t t-s t-mono" text-anchor="middle">ped</text>
+<rect x="220" y="284" width="70" height="34" rx="4" class="caja" />
+<text x="255.0" y="305.0" class="t t-s t-mono" text-anchor="middle">pag</text>
+<rect x="290" y="284" width="70" height="34" rx="4" class="caja" />
+<text x="325.0" y="305.0" class="t t-s t-mono" text-anchor="middle">inv</text>
+<rect x="360" y="284" width="70" height="34" rx="4" class="caja" />
+<text x="395.0" y="305.0" class="t t-s t-mono" text-anchor="middle">n1</text>
+<rect x="430" y="284" width="70" height="34" rx="4" class="caja" />
+<text x="465.0" y="305.0" class="t t-s t-mono" text-anchor="middle">n2</text>
+<text x="150" y="336" class="t t-xs t-m" text-anchor="start">(a ya no apunta a este arreglo)</text>
+<text x="140" y="392" class="t t-s t-mono t-b" text-anchor="end">arreglo nuevo</text>
+<rect x="150" y="370" width="56" height="34" rx="4" class="c-apl" />
+<text x="178.0" y="391.0" class="t t-s t-mono" text-anchor="middle">pag</text>
+<rect x="206" y="370" width="56" height="34" rx="4" class="c-apl" />
+<text x="234.0" y="391.0" class="t t-s t-mono" text-anchor="middle">inv</text>
+<rect x="262" y="370" width="56" height="34" rx="4" class="c-apl" />
+<text x="290.0" y="391.0" class="t t-s t-mono" text-anchor="middle">n1</text>
+<rect x="318" y="370" width="56" height="34" rx="4" class="c-apl" />
+<text x="346.0" y="391.0" class="t t-s t-mono" text-anchor="middle">n2</text>
+<rect x="374" y="370" width="56" height="34" rx="4" class="c-apl" />
+<text x="402.0" y="391.0" class="t t-s t-mono" text-anchor="middle">n3</text>
+<rect x="430" y="370" width="56" height="34" rx="4" class="caja" />
+<text x="458.0" y="391.0" class="t t-s t-mono" text-anchor="middle"></text>
+<rect x="486" y="370" width="56" height="34" rx="4" class="caja" />
+<text x="514.0" y="391.0" class="t t-s t-mono" text-anchor="middle"></text>
+<rect x="542" y="370" width="56" height="34" rx="4" class="caja" />
+<text x="570.0" y="391.0" class="t t-s t-mono" text-anchor="middle"></text>
+<rect x="620" y="362" width="150" height="52" rx="8" class="caja" />
+<text x="695.0" y="384.0" class="t t-xs t-b" text-anchor="middle">a</text>
+<text x="695.0" y="400.0" class="t t-xs t-mono" text-anchor="middle">ptr  len 5  cap 8</text>
+<path d="M 695 414 L 695 438 L 178 438 L 178 406" class="ln" marker-end="url(#f02d4-a)"/>
+<text x="290.0" y="424" class="t t-xs t-m" text-anchor="middle">len = 5</text>
+<text x="486" y="424" class="t t-xs t-m" text-anchor="middle">cap = 8: Go duplicó 4</text>
+<text x="450" y="466" class="t t-s t-b" text-anchor="middle">El arreglo original no se tocó: a y arreglo ya no comparten memoria.</text>
+</svg></div><figcaption><b>Un slice sobre un arreglo.</b> Arriba: <code>a := arreglo[1:3]</code> tiene puntero a la celda 1, longitud 2 y capacidad 4. En medio: el primer <code>append</code> cabe y escribe en la celda 3 del arreglo original, pisando <code>env</code>. Abajo: cuando la longitud llega a la capacidad, el siguiente <code>append</code> no cabe, Go reserva un arreglo de capacidad 8, copia, y <code>a</code> deja de compartir memoria con <code>arreglo</code>.</figcaption></figure><div class="prose"><p>Así que <code>append</code> se usa <b>siempre asignando el resultado</b> (<code>a = append(a, x)</code>), porque puede devolver un slice con otro arreglo. Cuánto crece al reservar de nuevo lo decide el runtime: para listas chicas duplica la capacidad, y desde cierto tamaño crece más despacio. Los números exactos cambian entre versiones de Go y según el tamaño de cada elemento (con Go 1.27.5 un <code>[]int</code> vacío pasa a capacidad 4 al primer <code>append</code> y un <code>[]string</code> a 2), así que <b>no cuentes con ellos</b>: cuenta con que, si hace falta, el arreglo se reserva de nuevo.</p><p>El primer laboratorio te deja hacer estas operaciones y mirar qué comparte cada slice.</p></div><div class="lab" id="02-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Visualizador de slices: haz <code>append</code> y mira cuándo el slice comparte el arreglo y cuándo se copia</h3></div><p class="hint">Elige cómo se corta el slice <code>a</code> del arreglo de cinco servicios, y usa los botones: <code>append</code> agrega un elemento, <code>a[0] =</code> cambia el primero, <code>slices.Clone</code> hace una copia independiente. Mira la cabecera del slice (puntero, longitud y capacidad), qué celdas cubre y si el arreglo original cambió. Es una simulación de las reglas del capítulo, con duplicación de capacidad al reservar de nuevo.</p><style>
+[id="02-lab-1"] .g2l1-rot{font:700 .7rem var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:4px}
+[id="02-lab-1"] .g2l1-btns button{font-family:var(--f-mono);font-size:.78rem;padding:5px 9px}
+[id="02-lab-1"] svg.g2l1-lienzo{display:block;width:100%;max-width:640px;height:auto;overflow:visible}
+[id="02-lab-1"] .g2l1-lienzo text{font:600 11px var(--f-mono);fill:var(--ink)}
+[id="02-lab-1"] .g2l1-lienzo .g2l1-m text{fill:var(--muted);font:600 10.5px var(--f-display)}
+[id="02-lab-1"] .g2l1-lienzo rect.g2l1-c{fill:var(--card);stroke:var(--line);stroke-width:1.5}
+[id="02-lab-1"] .g2l1-lienzo rect.g2l1-vis{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2}
+[id="02-lab-1"] .g2l1-lienzo rect.g2l1-cap{fill:var(--card);stroke:var(--accent);stroke-width:1.5;stroke-dasharray:4 3}
+[id="02-lab-1"] .g2l1-lienzo rect.g2l1-pis{fill:var(--warm-soft);stroke:var(--warm);stroke-width:2}
+[id="02-lab-1"] .g2l1-lienzo .g2l1-vacio{fill:var(--muted);opacity:.7}
+[id="02-lab-1"] .g2l1-lienzo .g2l1-ptr{stroke:var(--accent);stroke-width:2;fill:none}
+[id="02-lab-1"] .g2l1-lienzo .g2l1-ar{fill:var(--accent)}
+[id="02-lab-1"] .g2l1-lienzo .g2l1-t{font:700 11px var(--f-display);fill:var(--muted)}
+[id="02-lab-1"] .g2l1-cab{display:flex;flex-wrap:wrap;gap:8px}
+[id="02-lab-1"] .g2l1-cab div{border:1.5px solid var(--line);border-radius:8px;padding:6px 10px;background:var(--card);font:500 .82rem var(--f-mono);min-width:0}
+[id="02-lab-1"] .g2l1-cab b{display:block;font:700 .66rem var(--f-display);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+</style>
+<div class="opciones">
+  <label>Cómo cortas el slice a
+    <select id="g2l1-corte" aria-label="Cómo se corta el slice a">
+      <option value="0" selected>a := arreglo[1:3]</option>
+      <option value="1">a := arreglo[1:3:3]  (capacidad limitada)</option>
+      <option value="2">a := arreglo[:]  (todo el arreglo)</option>
+      <option value="3">a := arreglo[2:2]  (vacío)</option>
+    </select></label>
+</div>
+<div class="btns g2l1-btns">
+  <button type="button" class="primary" id="g2l1-app">a = append(a, "nuevo")</button>
+  <button type="button" id="g2l1-set">a[0] = "A0"</button>
+  <button type="button" id="g2l1-clon">a = slices.Clone(a)</button>
+  <button type="button" id="g2l1-rein">Reiniciar</button>
+</div>
+<div>
+  <span class="g2l1-rot">La memoria</span>
+  <div style="overflow-x:auto"><svg class="g2l1-lienzo" id="g2l1-svg" style="min-width:520px" viewBox="0 0 640 250" role="img" aria-label="Arreglo original de cinco servicios y, si el slice ya se copió, un arreglo nuevo. Se resaltan las celdas que cubre el slice y las que forman su capacidad."></svg></div>
+</div>
+<div class="g2l1-cab" id="g2l1-cab" aria-live="polite"></div>
+<div class="readout texto" aria-live="polite"><span id="g2l1-out"></span></div></div><div class="prose"><p>Para tener un slice independiente se usa <code>copy</code>, o desde Go 1.21 <code>slices.Clone</code> del paquete <code>slices</code>, que trae también <code>slices.Contains</code>, <code>slices.Sort</code> y otras funciones de uso diario. Si quieres limitar la capacidad de un slice para que <code>append</code> nunca pise nada ajeno, se usa la <b>expresión de slice completa</b> <code>arreglo[1:3:3]</code> (la tercera cifra es el tope de la capacidad). Y un slice que no se ha inicializado vale <code>nil</code>, con longitud 0 y capacidad 0, y ya sirve con <code>append</code>. Para crear uno con longitud y capacidad conocidas se usa <code>make([]string, 0, 5)</code>.</p><p>Todo esto tiene una consecuencia práctica: <b>un slice que pasas a una función comparte el arreglo con ella</b>. La función recibe una copia de la cabecera (puntero, longitud y capacidad), pero el puntero es el mismo: si la función cambia un elemento, tú lo ves. Si la función hace <code>append</code> y reserva uno nuevo, tú no. El capítulo 5 retoma esto cuando varias goroutines reciben el mismo slice.</p></div></section>
+<section><h2>Mapas y el recorrido con <code>range</code></h2><div class="prose"><p>Un <b>mapa</b> (<i>map</i>) asocia <b>claves</b> con <b>valores</b>: es el <code>dict</code> de Python y el <code>Map</code> (o el objeto) de JavaScript. Se declara con <code>map[clave]valor</code> y se crea con <code>make</code> o con un literal:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">cuenta := map[int]int{} // código de respuesta → cuántos servicios lo dieron</span>
+<span class="ln">for _, e := range []int{200, 200, 503, 200, 200} {</span>
+<span class="ln">	cuenta[e]++ // la clave ausente da 0 y se suma 1</span>
+<span class="ln">}</span>
+<span class="ln">fmt.Println(cuenta[200], cuenta[503], cuenta[404]) // 4 1 0</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Tres cosas que conviene saber:</p><ul><li><b>La clave ausente da el valor cero</b>, no un error. Para saber si estaba, se usa la forma de dos valores: <code>n, hay := cuenta[404]</code>, donde <code>hay</code> vale <code>false</code> si no estaba.</li><li>Las claves deben ser <b>comparables</b> con <code>==</code> (números, textos, structs de campos comparables); un slice no puede ser clave.</li><li>Un mapa <code>nil</code> se puede <b>leer</b>, pero <b>escribir</b> en él produce un pánico: <code>assignment to entry in nil map</code>. Siempre se crea con <code>make</code> o con un literal antes de escribir.</li></ul><p><code>delete(cuenta, 503)</code> borra una clave, y <code>len(cuenta)</code> dice cuántas hay. Para recorrerlo, <code>for clave, valor := range cuenta</code>. Pero <b>el orden de recorrido de un mapa no está definido</b>, y Go lo varía a propósito para que nadie dependa de él: dos corridas del mismo programa pueden dar órdenes distintos. Si necesitas un orden, ordena las claves:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">for _, codigo := range slices.Sorted(maps.Keys(cuenta)) {</span>
+<span class="ln">	fmt.Printf("%d: %d\n", codigo, cuenta[codigo])</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p><code>maps.Keys</code> y <code>slices.Sorted</code> son de los paquetes <code>maps</code> y <code>slices</code> de la biblioteca estándar (desde Go 1.23). <code>maps.Keys</code> no devuelve un slice sino un <b>iterador</b> (<i>iterator</i>), una función que entrega las claves de una en una y que <code>range</code> también sabe recorrer desde Go 1.23; <code>slices.Sorted</code> la consume y deja las claves en una lista ordenada. Un mapa tampoco es seguro para usarlo desde varias goroutines a la vez: el capítulo 7 explica cómo protegerlo.</p></div><figure class="fig fig-flujo" id="02-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 330" style="min-width:760px" role="img" aria-label="Un mapa de código de respuesta a cuántos servicios lo dieron: 200 con 4 y 503 con 1. Recorrerlo con range puede dar un orden distinto en cada corrida: una corrida da 200 y luego 503, otra da 503 y luego 200. Para un orden fijo se sacan las claves con maps.Keys, se ordenan con slices.Sorted y se recorren en ese orden, que siempre es 200 y luego 503. Leer una clave que no existe da el valor cero, y la forma con dos valores, n, hay := cuenta[404], dice si estaba.">
+<defs><marker id="f02d5-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="150" y="24" class="t t-s t-mono t-b" text-anchor="middle">cuenta := map[int]int{}</text>
+<rect x="30" y="38" width="240" height="30" rx="8" class="caja" />
+<text x="60" y="58" class="t t-xs t-m" text-anchor="start">clave</text>
+<text x="200" y="58" class="t t-xs t-m" text-anchor="start">valor</text>
+<rect x="30" y="74" width="120" height="30" rx="4" class="c-apl" />
+<text x="90.0" y="93.0" class="t t-s t-mono" text-anchor="middle">200</text>
+<rect x="150" y="74" width="120" height="30" rx="4" class="c-tra" />
+<text x="210.0" y="93.0" class="t t-s t-mono" text-anchor="middle">4</text>
+<rect x="30" y="110" width="120" height="30" rx="4" class="c-apl" />
+<text x="90.0" y="129.0" class="t t-s t-mono" text-anchor="middle">503</text>
+<rect x="150" y="110" width="120" height="30" rx="4" class="c-tra" />
+<text x="210.0" y="129.0" class="t t-s t-mono" text-anchor="middle">1</text>
+<rect x="30" y="150" width="240" height="44" rx="8" class="caja" />
+<text x="150.0" y="167.5" class="t t-s t-mono" text-anchor="middle">cuenta[404]  →  0, false</text>
+<text x="150.0" y="184.5" class="t t-xs t-m" text-anchor="middle">clave ausente: valor cero</text>
+<text x="380" y="24" class="t t-s t-mono t-b" text-anchor="start">for k := range cuenta</text>
+<text x="380" y="64" class="t t-xs t-m" text-anchor="start">corrida 1</text>
+<rect x="470" y="40" width="150" height="30" rx="4" class="caja" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+<text x="545.0" y="59.0" class="t t-s t-mono" text-anchor="middle">200  503</text>
+<text x="380" y="104" class="t t-xs t-m" text-anchor="start">corrida 2</text>
+<rect x="470" y="80" width="150" height="30" rx="4" class="caja" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+<text x="545.0" y="99.0" class="t t-s t-mono" text-anchor="middle">503  200</text>
+<text x="380" y="144" class="t t-xs t-m" text-anchor="start">corrida 3</text>
+<rect x="470" y="120" width="150" height="30" rx="4" class="caja" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+<text x="545.0" y="139.0" class="t t-s t-mono" text-anchor="middle">200  503</text>
+<text x="380" y="172" class="t t-xs t-m" text-anchor="start">el orden no está definido y Go lo varía</text>
+<text x="380" y="188" class="t t-xs t-m" text-anchor="start">a propósito: no cuentes con él</text>
+<text x="660" y="24" class="t t-s t-b" text-anchor="start">orden fijo</text>
+<rect x="660" y="38" width="220" height="38" rx="6" class="c-apl" />
+<text x="770.0" y="61.0" class="t t-s t-mono" text-anchor="middle">maps.Keys(cuenta)</text>
+<line x1="770" y1="76" x2="770" y2="94" class="ln" marker-end="url(#f02d5-a)"/>
+<rect x="660" y="94" width="220" height="38" rx="6" class="c-apl" />
+<text x="770.0" y="117.0" class="t t-s t-mono" text-anchor="middle">slices.Sorted(…)</text>
+<line x1="770" y1="132" x2="770" y2="150" class="ln" marker-end="url(#f02d5-a)"/>
+<rect x="660" y="150" width="220" height="38" rx="6" class="c-apl" />
+<text x="770.0" y="173.0" class="t t-s t-mono" text-anchor="middle">for _, k := range …</text>
+<rect x="660" y="150" width="220" height="44" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good)"/>
+<text x="770.0" y="167.5" class="t t-s t-mono" text-anchor="middle">200: 4</text>
+<text x="770.0" y="184.5" class="t t-s t-mono" text-anchor="middle">503: 1</text>
+<line x1="770" y1="150" x2="770" y2="150" class="ln"/>
+<rect x="30" y="230" width="840" height="84" rx="8" class="caja" />
+<text x="450" y="254" class="t t-s" text-anchor="middle">Un mapa guarda pares clave-valor; las claves deben poder compararse con ==.</text>
+<text x="450" y="274" class="t t-s" text-anchor="middle">cuenta[e]++ funciona aunque e no esté: la clave ausente da 0 y se guarda 1.</text>
+<text x="450" y="294" class="t t-s" text-anchor="middle">Un mapa nil se lee, pero escribir en él produce un pánico: assignment to entry in nil map.</text>
+</svg></div><figcaption><b>Un mapa y su recorrido.</b> A la izquierda, <code>cuenta</code> con dos claves (200 con 4 y 503 con 1). Al centro, tres corridas de <code>for k := range cuenta</code> que pueden dar órdenes distintos. A la derecha, el camino para un orden fijo: sacar las claves, ordenarlas y recorrerlas.</figcaption></figure><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Corre las seis piezas del capítulo y modifícalas</h3></div><p>Vas a correr, desde la raíz del proyecto <code>verificador-go</code>, los programas de <code>cap02-el-lenguaje/</code>, uno por tema. Si todavía no lo tienes, sigue los pasos de la primera práctica del <a href="https://aaramirez.github.io/go/01-por-que-go.html" target="_blank" rel="noopener">capítulo 1</a>. Estos programas no necesitan el simulador.</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go run ./cap02-el-lenguaje/basico</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap02-el-lenguaje/estructuras</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap02-el-lenguaje/slices</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap02-el-lenguaje/mapas</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>go run ./cap02-el-lenguaje/composicion</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre <code>estructuras</code> y compara la línea «tras RegistrarMal» con la de «tras Registrar».</span></li><li><span>En <code>cap02-el-lenguaje/estructuras/main.go</code>, cambia el receptor de <code>Registrar</code> de <code>*Ficha</code> a <code>Ficha</code> y vuelve a correr: ¿cuánto vale ahora <code>envios.Revisiones</code> al final?</span></li><li><span>En <code>slices</code>, mira en qué <code>len</code> cambia la capacidad. Luego borra <code>arreglo[1:3:3]</code> y pon <code>arreglo[1:3]</code> en la variable <code>b</code>: ¿cambia lo que imprime <code>arreglo[1]</code>?</span></li><li><span>En <code>mapas</code>, corre el programa varias veces. Después agrega, justo antes del bucle que usa <code>slices.Sorted</code>, estas líneas y corre de nuevo varias veces. No quites el bucle ordenado: así <code>maps</code> y <code>slices</code> siguen en uso y el programa compila.</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">for _, extra := range []int{301, 404, 500, 502} {</span>
+<span class="ln">	cuenta[extra]++</span>
+<span class="ln">}</span>
+<span class="ln">for codigo, n := range cuenta {</span>
+<span class="ln">	fmt.Println("sin ordenar:", codigo, n)</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="5" style="counter-reset:st 4"><li><span>Mira lo que decide el compilador con el análisis de escape. En Windows y en macOS o Linux la ruta nula se escribe distinto:</span></li></ol><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>go build -gcflags=-m -o NUL ./cap02-el-lenguaje/escape</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>go build -gcflags=-m -o /dev/null ./cap02-el-lenguaje/escape</code><button type="button" class="copiar">Copiar</button></div></div></div><p><b>Qué observar:</b> <code>RegistrarMal</code> deja la ficha en 0 revisiones y <code>Registrar</code> la sube a 2 revisiones y 1 falla (y a 3 y 2 por el puntero). Con el receptor de <code>Registrar</code> por valor, las cuatro líneas dicen <code>0 revisiones, 0 fallas</code>: el programa compila igual y ninguna llamada cambia la ficha. En <code>slices</code>, la capacidad cambia en cada duplicación (con Go 1.27.5: 2, 4, 8, 16 y 32 en un <code>[]string</code>; tu versión puede dar otros números). Con <code>arreglo[1:3:3]</code>, la última línea de la parte de <code>b</code> dice <code>PAGOS copia</code>; con <code>arreglo[1:3]</code>, el <code>append</code> cabe, <code>b</code> sigue compartiendo el arreglo y dice <code>copia copia</code>. En <code>mapas</code>, sin tu cambio, el orden por claves es 200 y luego 503. Con tu cambio, el bucle ordenado siempre da 200, 301, 404, 500, 502 y 503, y las líneas <code>sin ordenar:</code> salen en un orden que cambia entre corridas (con Go 1.27.5 se vieron, por ejemplo, <code>200 503 301 404 500 502</code> y <code>500 502 200 503 301 404</code>; con solo dos claves no se nota, por eso agregaste cuatro). En el análisis de escape, una línea dice <code>moved to heap: p</code> (la de <code>alMonticulo</code>) y ninguna dice lo mismo de la <code>p</code> de <code>enLaPila</code>. Las rutas y los números de línea cambian según tu sistema.</p></div><div class="practica"><div class="practica-title"><span class="tag">En el navegador</span><h3>Rompe a propósito un slice y un mapa en el Go Playground</h3></div><p>En el <a href="https://go.dev/play/" target="_blank" rel="noopener">Go Playground</a> (público, gratuito y sin registro) vas a provocar tres de los errores que este capítulo explica y a ver cómo los reporta Go.</p><ol class="steps"><li><span>Pega este programa y pulsa «Run»:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">package main</span>
+<span class="ln"></span>
+<span class="ln">import "fmt"</span>
+<span class="ln"></span>
+<span class="ln">func main() {</span>
+<span class="ln">	arreglo := [5]string{"pedidos", "pagos", "inventario", "envios", "notificaciones"}</span>
+<span class="ln">	a := arreglo[1:3]</span>
+<span class="ln">	a = append(a, "n1")</span>
+<span class="ln">	fmt.Println(arreglo, len(a), cap(a))</span>
+<span class="ln"></span>
+<span class="ln">	var cuenta map[int]int</span>
+<span class="ln">	fmt.Println(cuenta[200], len(cuenta))</span>
+<span class="ln">	cuenta[200]++</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Mira la salida y el mensaje final.</span></li><li><span>Borra todo lo que sigue al primer <code>fmt.Println</code> (la parte del mapa <code>cuenta</code>, que si no quedaría declarada sin usar) y agrega al final de <code>main</code> la línea <code>fmt.Println(a[5])</code>. Corre de nuevo.</span></li><li><span>Quita la línea de <code>a[5]</code>, cambia <code>a := arreglo[1:3]</code> por <code>a := arreglo[1:3:3]</code> y mira otra vez qué hay en <code>arreglo</code>.</span></li></ol><p><b>Qué observar:</b> la primera línea imprime <code>[pedidos pagos inventario n1 notificaciones] 3 4</code>: el <code>append</code> cupo y pisó <code>envios</code>. La lectura de <code>cuenta[200]</code> da <code>0 0</code> sin error, pero <code>cuenta[200]++</code> detiene el programa con <code>panic: assignment to entry in nil map</code>. <code>a[5]</code> produce <code>panic: runtime error: index out of range [5] with length 3</code>. Con la capacidad limitada a 2, el <code>append</code> copia a un arreglo nuevo y <code>arreglo</code> queda con <code>envios</code>: la primera línea imprime <code>[pedidos pagos inventario envios notificaciones] 3 4</code>. En el Playground el programa se ejecuta lejos de tu máquina, así que su reloj y su red no son los tuyos; para estos fragmentos no importa.</p></div></section>
+<section><h2>Composición con structs embebidos en lugar de herencia</h2><div class="prose"><p>Go no tiene herencia. Tiene <b>composición</b> (<i>composition</i>): un struct puede llevar otro <b>embebido</b> (<i>embedded</i>), es decir, declarado solo con su tipo, sin nombre de campo. Sus campos y métodos se <b>promueven</b> (<i>promoted</i>) al struct de afuera, como un atajo:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">type Revision struct {</span>
+<span class="ln">	servicios.Servicio // embebido: sin nombre de campo</span>
+<span class="ln">	Estado             int</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">r := Revision{Servicio: s, Estado: 200}</span>
+<span class="ln">fmt.Println(r.Nombre)           // atajo de r.Servicio.Nombre</span>
+<span class="ln">fmt.Println(r.Servicio.URL)     // el camino largo también vale</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Esto parece herencia, pero no lo es. <b><code>Revision</code> no es un <code>Servicio</code></b>: no puedes pasar una <code>Revision</code> donde una función pide un <code>Servicio</code>, porque no hay jerarquía de tipos. Lo que hay es «una <code>Revision</code> tiene un <code>Servicio</code>» (composición), no «una <code>Revision</code> es un <code>Servicio</code>» (herencia). Para poder pasar valores de distintos tipos a una misma función se usan las <b>interfaces</b>, el tema del <a href="https://aaramirez.github.io/go/04-interfaces-y-genericos.html" target="_blank" rel="noopener">capítulo 4</a>. Si los dos structs tienen un campo o método con el mismo nombre, gana el del struct de afuera.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en armar un equipo de trabajo. La herencia sería decir «un analista <b>es un</b> empleado», con todo lo que eso trae. La composición es decir «un analista <b>tiene</b> una credencial de empleado y además un puesto». Cuando alguien pregunta el nombre, la credencial responde. No hay jerarquía que mantener: si mañana el puesto cambia, la credencial sigue igual.</p></div><div class="prose"><p>Pike lo explica en «Go at Google» como una decisión deliberada: las jerarquías de tipos han servido para construir mucho software que funciona, pero en su opinión el modelo se ha usado en exceso y vale la pena dar un paso atrás. En su lugar, Go ofrece composición e interfaces. Para comparar con Java: lo que allá es <code>class Revision extends Servicio</code>, aquí es un campo embebido más, cuando haga falta, una interfaz.</p></div></section>
+<section><h2>Visibilidad por mayúscula: exportado o no</h2><div class="prose"><p>En Go no hay palabras <code>public</code> ni <code>private</code>. <b>La primera letra del nombre decide</b>: si empieza con <b>mayúscula</b>, el nombre es <b>exportado</b> (<i>exported</i>) y otros paquetes lo ven; si empieza con minúscula, solo lo ve su propio paquete. Vale para todo: funciones, tipos, constantes, campos de un struct y métodos.</p><ul><li><code>servicios.Servicio</code>, <code>servicios.Leer</code> y el campo <code>Nombre</code> se ven desde cualquier paquete que importe <code>servicios</code>.</li><li>Una función <code>leer</code> (en minúscula) dentro de <code>servicios</code> solo la usa código de <code>servicios</code>. Si <code>main</code> intenta llamarla, el compilador dice que ese nombre no se exporta.</li><li>El <code>Println</code> de <code>fmt.Println</code> se escribe con mayúscula porque <code>Println</code> se exporta desde <code>fmt</code>: así se pudo usar desde <code>main</code> en el capítulo 1.</li></ul></div><figure class="fig fig-comparacion" id="02-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 380" style="min-width:760px" role="img" aria-label="Composición y visibilidad. A la izquierda, el struct Revision lleva embebido un servicios.Servicio, sin nombre de campo, y agrega el campo Estado. Los campos Nombre y URL del Servicio se promueven: r.Nombre es un atajo de r.Servicio.Nombre. Revision no es un Servicio: no se puede pasar donde se pide uno. A la derecha, la visibilidad: los nombres que empiezan con mayúscula, como servicios.Servicio, el campo Nombre y la función Leer, son exportados y los ve el paquete main. Un nombre en minúscula solo lo ve su propio paquete.">
+<defs><marker id="f02d6-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<rect x="10" y="10" width="440" height="360" rx="8" class="caja" />
+<rect x="470" y="10" width="420" height="360" rx="8" class="caja" />
+<text x="230" y="34" class="t t-s t-b" text-anchor="middle">Composición: un struct dentro de otro</text>
+<text x="680" y="34" class="t t-s t-b" text-anchor="middle">Visibilidad: la primera letra decide</text>
+<rect x="40" y="54" width="380" height="190" rx="8" class="c-apl" />
+<text x="230" y="76" class="t t-s t-mono t-b" text-anchor="middle">type Revision struct</text>
+<rect x="60" y="90" width="340" height="82" rx="8" class="caja" />
+<text x="230" y="110" class="t t-xs t-mono t-b" text-anchor="middle">servicios.Servicio  (embebido, sin nombre)</text>
+<text x="80" y="134" class="t t-s t-mono" text-anchor="start">Nombre  string</text>
+<text x="80" y="154" class="t t-s t-mono" text-anchor="start">URL     string</text>
+<text x="60" y="198" class="t t-s t-mono" text-anchor="start">Estado  int</text>
+<text x="230" y="224" class="t t-xs t-mono" text-anchor="middle">r.Nombre  es un atajo de  r.Servicio.Nombre</text>
+<rect x="40" y="262" width="380" height="96" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good)"/>
+<text x="230.0" y="287.0" class="t t-s" text-anchor="middle">Revision tiene todo lo de Servicio y algo más,</text>
+<text x="230.0" y="305.0" class="t t-s" text-anchor="middle">pero no es un Servicio: no se puede pasar</text>
+<text x="230.0" y="323.0" class="t t-s" text-anchor="middle">donde se pide uno (para eso, las interfaces).</text>
+<text x="230.0" y="341.0" class="t t-s t-b" text-anchor="middle">Es composición, no herencia.</text>
+<rect x="490" y="54" width="380" height="126" rx="8" class="c-tra" />
+<text x="680.0" y="79.0" class="t t-s t-b" text-anchor="middle">paquete servicios</text>
+<text x="680.0" y="100.0" class="t t-s t-mono" text-anchor="middle">Servicio (tipo): exportado</text>
+<text x="680.0" y="121.0" class="t t-s t-mono" text-anchor="middle">Nombre, URL (campos): exportados</text>
+<text x="680.0" y="142.0" class="t t-s t-mono" text-anchor="middle">Leer (función): exportada</text>
+<text x="680.0" y="163.0" class="t t-s t-mono" text-anchor="middle">leer (función): privada</text>
+<rect x="490" y="250" width="380" height="108" rx="8" class="c-apl" />
+<text x="680.0" y="276.5" class="t t-s t-b" text-anchor="middle">paquete main</text>
+<text x="680.0" y="297.5" class="t t-s t-mono" text-anchor="middle">servicios.Leer(...): sí</text>
+<text x="680.0" y="318.5" class="t t-s t-mono" text-anchor="middle">servicios.Servicio{...}: sí</text>
+<text x="680.0" y="339.5" class="t t-s t-mono" text-anchor="middle">servicios.leer(...): error, no se exporta</text>
+<line x1="680" y1="180" x2="680" y2="250" class="ln" marker-end="url(#f02d6-a)"/>
+<text x="692" y="220" class="t t-xs t-m" text-anchor="start">importa y usa</text>
+</svg></div><figcaption><b>Composición y visibilidad.</b> A la izquierda, <code>Revision</code> con un <code>Servicio</code> embebido: <code>r.Nombre</code> es un atajo, pero la revisión no es un servicio. A la derecha, el paquete <code>servicios</code> con sus nombres exportados (mayúscula) y uno privado (minúscula); el paquete <code>main</code> puede usar los primeros y no el último.</figcaption></figure><div class="prose"><p>Es una regla pequeña con un efecto grande: <b>para saber si un nombre es parte de la interfaz pública de un paquete basta con mirarlo</b>, sin buscar una palabra clave más arriba. Lo que no quieras que usen otros paquetes, lo escribes en minúscula, y cambiarlo después no rompe a nadie. Más adelante, la carpeta <code>internal/</code> (capítulo 9) llevará esto un paso más allá: paquetes enteros que solo puede importar el proyecto que los contiene.</p></div><div class="practica"><div class="practica-title"><span class="tag">En el navegador</span><h3>Lee en pkg.go.dev qué exporta un paquete</h3></div><p><a href="https://pkg.go.dev/" target="_blank" rel="noopener">pkg.go.dev</a> es la documentación pública de todos los paquetes de Go, sin registro. Sirve para ver la regla de la mayúscula en acción.</p><ol class="steps"><li><span>Abre <a href="https://pkg.go.dev/strings" target="_blank" rel="noopener">pkg.go.dev/strings</a> y mira el índice (la sección «Index»): lee los nombres de las funciones.</span></li><li><span>Abre <a href="https://pkg.go.dev/slices" target="_blank" rel="noopener">pkg.go.dev/slices</a> y busca <code>Clone</code>, <code>Contains</code> y <code>Sorted</code>.</span></li><li><span>Abre <a href="https://pkg.go.dev/maps" target="_blank" rel="noopener">pkg.go.dev/maps</a> y busca <code>Keys</code>.</span></li><li><span>En la página de <code>strings</code>, abre una función cualquiera y mira el enlace «Go to» (o «Source») que lleva al código.</span></li></ol><p><b>Qué observar:</b> todos los nombres que muestra la documentación empiezan con mayúscula: <code>Contains</code>, <code>Split</code>, <code>Index</code>. Los nombres con minúscula del código (las funciones de ayuda internas) no aparecen en la documentación, porque no son parte de lo que el paquete exporta. Así sabes qué puedes usar sin leer el código.</p></div></section>
+<section><h2>Lo que te llevas</h2><div class="prose"><p><b>Datos simples (structs) con comportamiento adosado (métodos), compuestos en lugar de heredados.</b> Go declara variables con <code>var</code> o <code>:=</code>, siempre con un valor cero que se conoce; tiene un solo bucle (<code>for</code>); las funciones pueden devolver varios valores. Un struct agrupa campos y se le adosan métodos con receptor: <b>por valor</b> si solo lee, <b>por puntero</b> si modifica o es grande. Los punteros no tienen aritmética, y el análisis de escape decide si una variable vive en la pila o en el montículo. Un slice es una vista (puntero, longitud, capacidad) de un arreglo, y <code>append</code> comparte memoria mientras hay capacidad; un mapa asocia claves con valores y su orden de recorrido no está definido. Para reutilizar un tipo se embebe en otro, no se hereda; y la primera letra del nombre dice si es exportado. En el <a href="https://aaramirez.github.io/go/03-errores-como-valores.html" target="_blank" rel="noopener">capítulo 3</a>, estas piezas se usan para devolver, envolver y revisar errores.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Cuánto vale una variable <code>var n int</code> que no se inicializó, y qué vale un mapa sin crear?</summary><p><code>n</code> vale 0, el valor cero del tipo. Un mapa sin crear vale <code>nil</code>: se puede leer (da el valor cero) pero escribir en él produce un pánico.</p></details><details><summary>¿Qué diferencia hay entre <code>var x = 3</code> y <code>x := 3</code>?</summary><p>Las dos declaran <code>x</code> con el tipo deducido. <code>:=</code> solo se puede usar dentro de funciones; <code>var</code> también a nivel de paquete.</p></details><details><summary>¿Por qué <code>RegistrarMal</code> no cambia la ficha original?</summary><p>Porque su receptor es por valor: recibe una copia de la ficha, cambia la copia y la descarta al volver. Con receptor por puntero (<code>*Ficha</code>) recibiría la dirección de la original.</p></details><details><summary>¿Qué tiene un slice por dentro?</summary><p>Tres valores: un puntero al primer elemento que ve, su longitud y su capacidad, sobre un arreglo. Dos slices pueden compartir el mismo arreglo.</p></details><details><summary>¿Cuándo un <code>append</code> pisa los datos de otro slice y cuándo no?</summary><p>Pisa cuando hay capacidad de sobra: escribe en el mismo arreglo. Cuando la longitud ya es igual a la capacidad, Go reserva un arreglo nuevo y copia, y el otro slice queda intacto.</p></details><details><summary>¿Por qué no se puede contar con el orden de <code>range</code> sobre un mapa?</summary><p>Porque el orden no está definido y Go lo varía a propósito entre corridas. Para un orden fijo se ordenan las claves (por ejemplo con <code>slices.Sorted(maps.Keys(m))</code>).</p></details><details><summary>¿Qué diferencia hay entre embeber un struct y heredar?</summary><p>Al embeber, sus campos y métodos se promueven al struct de afuera, pero el tipo de afuera no es un subtipo del embebido: no se puede pasar donde se pide el de adentro. Es composición, no jerarquía.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>Una «é» puede escribirse como un solo carácter o como una <code>e</code> seguida de un acento suelto: se ven igual, pero <code>==</code> dice que son distintas. ¿Por qué pasa y qué es la normalización de Unicode?<small>Pista: busca «Go unicode normalization x/text norm».</small></li><li>¿Qué es la «lista de métodos» (<i>method set</i>) de un tipo y cómo cambia con el receptor por puntero?<small>Pista: busca «Go method sets pointer receiver value receiver».</small></li><li>¿Cómo crece un slice cuando <code>append</code> necesita más capacidad y qué es una «clase de tamaño» (<i>size class</i>)?<small>Pista: busca «Go slice growth runtime growslice».</small></li><li>¿Cómo está implementado un mapa de Go por dentro y qué cambió en Go 1.24?<small>Pista: busca «Swiss Tables Go 1.24 map».</small></li><li>¿Qué es la memoria de pila de una goroutine y por qué puede crecer?<small>Pista: busca «Go goroutine stack growth».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://go.dev/tour/" target="_blank" rel="noopener">Una gira por Go <small>el tutorial oficial, interactivo, con structs, slices y mapas; corre en el navegador</small></a><a class="vid" href="https://go.dev/blog/slices-intro" target="_blank" rel="noopener">Go Slices: usage and internals <small>el artículo oficial sobre cómo funcionan los slices por dentro, en inglés</small></a><a class="vid" href="https://go.dev/blog/maps" target="_blank" rel="noopener">Go maps in action <small>el artículo oficial sobre mapas, en inglés</small></a><a class="vid" href="https://go.dev/doc/effective_go" target="_blank" rel="noopener">Effective Go <small>el estilo idiomático del lenguaje: nombres, structs, punteros y composición, en inglés</small></a><a class="vid" href="https://go.dev/ref/spec" target="_blank" rel="noopener">La especificación del lenguaje <small>la definición completa y precisa de cada pieza de este capítulo, en inglés</small></a><a class="vid" href="https://pkg.go.dev/" target="_blank" rel="noopener">pkg.go.dev <small>la documentación de todos los paquetes, incluida la biblioteca estándar</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="02-lab-2"]');
+  const $=s=>raiz.querySelector(s);
+  const NOMBRES={var:"envios",slice:"lista[0]",mapa:'fichas["envios"]',temp:"Ficha{…} (un valor temporal)"};
+  let orig,f,paso,llamadas,corre,ultimo,cambios,cambios_campo=null;
+
+  function compila(){
+    const r=$("#g2l2-rec").value,d=$("#g2l2-donde").value;
+    return !(r==="puntero"&&(d==="mapa"||d==="temp"));
+  }
+  function codigo(){
+    const r=$("#g2l2-rec").value,d=$("#g2l2-donde").value,ok=$("#g2l2-ok").value;
+    const rec=r==="valor"?"(f Ficha)":"(f *Ficha)";
+    const llam={var:"envios.Registrar("+ok+")",slice:"lista[0].Registrar("+ok+")",mapa:'fichas["envios"].Registrar('+ok+")",temp:"Ficha{Nombre: \"envios\"}.Registrar("+ok+")"}[d];
+    return ["func "+rec+" Registrar(ok bool) {","    f.Revisiones++","    if !ok {","        f.Fallas++","    }","}","","// en otro lugar:",llam];
+  }
+  const LINEA_DE_PASO=[8,0,1,2,5];   // qué línea está activa en cada paso (0 = antes de llamar)
+  function campos(o,cambiado){
+    return ["Nombre","Revisiones","Fallas"].map(k=>'<span class="'+(cambiado===k?"g2l2-cambio":"")+'"><span>'+k+'</span><span>'+(k==="Nombre"?'"envios"':o[k])+'</span></span>').join("");
+  }
+  function reiniciar(){
+    orig={Nombre:"envios",Revisiones:0,Fallas:0};f=null;paso=0;llamadas=0;corre=false;cambios=null;
+    $("#g2l2-play").setAttribute("aria-pressed","false");$("#g2l2-play").textContent="Iniciar";
+    const ok=compila();
+    $("#g2l2-paso").disabled=!ok;$("#g2l2-play").disabled=!ok;
+    const err=$("#g2l2-err");
+    if(!ok){
+      const d=$("#g2l2-donde").value;
+      err.hidden=false;
+      err.textContent=d==="mapa"
+        ?'./main.go:14:14: cannot call pointer method Registrar on Ficha'
+        :'./main.go:20:10: cannot call pointer method Registrar on Ficha';
+    }else err.hidden=true;
+    pintar();
+    if(!ok){
+      leyenda($("#g2l2-donde").value==="mapa"
+        ?"<b>No compila.</b> Un elemento de un mapa no tiene dirección fija (el mapa puede moverlo al crecer), y un método con receptor por puntero necesita la dirección. Soluciones: guardar punteros en el mapa (<code>map[string]*Ficha</code>) o sacar la ficha, cambiarla y volver a guardarla. Cambia el receptor a «por valor» para ver que ese sí compila."
+        :"<b>No compila.</b> Un valor temporal no se puede direccionar, y el receptor por puntero necesita una dirección. Guarda la ficha en una variable primero.");
+    }else{
+      leyenda("<b>Antes de llamar.</b> La ficha original vale 0 revisiones y 0 fallas. Pulsa «Paso» para seguir la llamada una línea a la vez.");
+    }
+  }
+  function leyenda(html){const o=$("#g2l2-out");o.textContent="";const s=document.createElement("span");s.innerHTML=html;o.appendChild(s);}
+  function pintar(){
+    const r=$("#g2l2-rec").value,d=$("#g2l2-donde").value;
+    const act=LINEA_DE_PASO[paso];
+    $("#g2l2-cod").innerHTML=codigo().map((l,i)=>'<span class="g2l2-ln'+(i===act?" g2l2-act":"")+'">'+l.replace(/&/g,"&amp;").replace(/</g,"&lt;")+"</span>").join("");
+    $("#g2l2-orig-t").textContent="La ficha original: "+NOMBRES[d];
+    $("#g2l2-orig-c").innerHTML=campos(orig,cambios==="orig"?cambios_campo:null);
+    const caja=$("#g2l2-rec-caja");
+    if(f===null){
+      caja.classList.add("g2l2-hueco");$("#g2l2-rec-t").textContent="El receptor f (todavía no existe)";$("#g2l2-rec-c").innerHTML="";
+    }else{
+      caja.classList.remove("g2l2-hueco");
+      if(r==="valor"){
+        $("#g2l2-rec-t").textContent="El receptor f: una COPIA de la ficha";
+        $("#g2l2-rec-c").innerHTML=campos(f,cambios==="copia"?cambios_campo:null);
+      }else{
+        $("#g2l2-rec-t").textContent="El receptor f: un PUNTERO a la ficha";
+        $("#g2l2-rec-c").innerHTML='<span class="g2l2-ptr">f → '+NOMBRES[d]+" (la original)</span>";
+      }
+    }
+  }
+  function dar(){
+    const r=$("#g2l2-rec").value,ok=$("#g2l2-ok").value==="true";
+    cambios=null;cambios_campo=null;
+    if(paso===4){paso=0;f=null;}   // empieza otra llamada
+    else paso++;
+    const d=$("#g2l2-donde").value;
+    if(paso===1){
+      llamadas++;
+      f=r==="valor"?Object.assign({},orig):orig;
+      leyenda(r==="valor"
+        ?"<b>La llamada.</b> Receptor por valor: Go <b>copia</b> la ficha y le entrega la copia al método. Dentro, <code>f</code> es otra ficha."
+        :"<b>La llamada.</b> Receptor por puntero: Go le entrega al método la <b>dirección</b> de la ficha. Dentro, <code>f</code> apunta a la original.");
+    }else if(paso===2){
+      f.Revisiones++;
+      cambios=r==="valor"?"copia":"orig";cambios_campo="Revisiones";
+      leyenda(r==="valor"
+        ?"<b>f.Revisiones++.</b> Cambió la <b>copia</b>: la original sigue en "+orig.Revisiones+(d==="temp"?" (y además era un valor temporal que nadie guardó)":"")+"."
+        :"<b>f.Revisiones++.</b> Cambió la <b>original</b> a través del puntero: ahora vale "+orig.Revisiones+" (Go escribe <code>(*f).Revisiones++</code>).");
+    }else if(paso===3){
+      if(!ok){
+        f.Fallas++;cambios=r==="valor"?"copia":"orig";cambios_campo="Fallas";
+        leyenda("<b>if !ok { f.Fallas++ }.</b> ok es false: se cuenta una falla, "+(r==="valor"?"en la copia.":"en la original."));
+      }else{
+        leyenda("<b>if !ok { … }.</b> ok es true: el servicio respondió bien, no se cuenta ninguna falla.");
+      }
+    }else if(paso===4){
+      f=null;
+      let msg=r==="valor"
+        ?"<b>return.</b> La copia se descarta. <b>La ficha original sigue en "+orig.Revisiones+" revisiones y "+orig.Fallas+" fallas</b>: el cambio se perdió. Es el error clásico de un método que quería modificar y tiene receptor por valor. Vuelve a pulsar «Paso» para repetir la llamada: seguirá igual."
+        :"<b>return.</b> El método termina y <b>la ficha original quedó con "+orig.Revisiones+" revisiones y "+orig.Fallas+" fallas</b> (llamada n.º "+llamadas+"). Vuelve a pulsar «Paso» para llamar otra vez: los cambios se acumulan.";
+      if(r==="puntero"&&d==="slice")msg+=" Un elemento de un slice sí tiene dirección, por eso compila.";
+      leyenda(msg);
+    }
+    pintar();
+  }
+  function bucle(t){
+    if(!corre)return;
+    if(t-ultimo>=+$("#g2l2-vel").value){ultimo=t;dar();}
+    requestAnimationFrame(bucle);
+  }
+  $("#g2l2-paso").addEventListener("click",()=>{corre=false;$("#g2l2-play").setAttribute("aria-pressed","false");$("#g2l2-play").textContent="Iniciar";dar();});
+  $("#g2l2-play").addEventListener("click",()=>{
+    corre=!corre;
+    $("#g2l2-play").setAttribute("aria-pressed",corre?"true":"false");$("#g2l2-play").textContent=corre?"Pausa":"Iniciar";
+    if(corre){ultimo=performance.now();requestAnimationFrame(bucle);}
+  });
+  $("#g2l2-rein").addEventListener("click",reiniciar);
+  ["#g2l2-rec","#g2l2-donde","#g2l2-ok"].forEach(s=>$(s).addEventListener("change",reiniciar));
+  reiniciar();
+})();
+</script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="02-lab-1"]');
+  const $=s=>raiz.querySelector(s);
+  const NS="http://www.w3.org/2000/svg";
+  const mk=(n,at)=>{const e=document.createElementNS(NS,n);for(const k in at)e.setAttribute(k,at[k]);return e;};
+  const ORIG=["ped","pag","inv","env","not"];
+  const CORTES=[{off:1,len:2,cap:4},{off:1,len:2,cap:2},{off:0,len:5,cap:5},{off:2,len:0,cap:3}];
+  const TOPE=16;
+  let base,nuevo,a,n,pisadas,ultimo;
+  function reiniciar(){
+    const c=CORTES[+$("#g2l1-corte").value];
+    base={cells:ORIG.slice(),nombre:"arreglo"};
+    nuevo=null;
+    a={arr:base,off:c.off,len:c.len,cap:c.cap};
+    n=1;pisadas=[];ultimo="";
+    pintar();
+    leyenda("<b>a := "+$("#g2l1-corte").selectedOptions[0].textContent.split("  ")[0].replace("a := ","")+".</b> El slice no copia nada: <b>apunta</b> al arreglo. Mira su cabecera (puntero, longitud y capacidad) y las celdas que cubre. Prueba <code>append</code>, <code>a[0] =</code> y <code>slices.Clone</code>.");
+  }
+  function leyenda(html){const o=$("#g2l1-out");o.textContent="";const s=document.createElement("span");s.innerHTML=html;o.appendChild(s);}
+  function fila(svg,arr,y,titulo,esA){
+    const nc=Math.max(arr.cells.length,esA?a.off+a.cap:0);
+    const w=Math.min(56,Math.floor(590/Math.max(nc,1)));
+    const x0=24;
+    const g=mk("g",{class:"g2l1-m"});
+    const t=mk("text",{x:x0,y:y-20});t.textContent=titulo;g.appendChild(t);svg.appendChild(g);
+    for(let i=0;i<nc;i++){
+      let cls="g2l1-c";
+      if(esA){
+        if(i>=a.off&&i<a.off+a.len)cls="g2l1-vis";
+        else if(i>=a.off+a.len&&i<a.off+a.cap)cls="g2l1-cap";
+      }
+      if(pisadas.indexOf(arr.nombre+":"+i)>=0)cls="g2l1-pis";
+      svg.appendChild(mk("rect",{x:x0+i*w,y:y,width:w-2,height:34,rx:4,class:cls}));
+      const v=arr.cells[i];
+      const tx=mk("text",{x:x0+i*w+(w-2)/2,y:y+21,"text-anchor":"middle",class:v===undefined?"g2l1-vacio":""});
+      tx.textContent=v===undefined?"·":v;svg.appendChild(tx);
+      const gi=mk("g",{class:"g2l1-m"});
+      const ti=mk("text",{x:x0+i*w+(w-2)/2,y:y-4,"text-anchor":"middle"});ti.textContent=i;gi.appendChild(ti);svg.appendChild(gi);
+    }
+    return {x0,w};
+  }
+  function pintar(){
+    const svg=$("#g2l1-svg");svg.textContent="";
+    svg.appendChild(mk("defs",{}));
+    svg.querySelector("defs").innerHTML='<marker id="g2l1-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="g2l1-ar"/></marker>';
+    const yArr=40,yNue=162;
+    svg.setAttribute("viewBox","0 0 640 "+(nuevo?250:140));
+    const f0=fila(svg,base,yArr,"arreglo (el original)",a.arr===base);
+    let fa=f0,ya=yArr;
+    if(nuevo){fa=fila(svg,nuevo,yNue,"arreglo nuevo (reservado por append o Clone)",a.arr===nuevo);ya=yNue;}
+    // flecha del puntero de a
+    const xp=fa.x0+a.off*fa.w+(fa.w-2)/2;
+    const yTexto=ya===yArr?118:240;
+    const p=mk("path",{d:"M "+xp+" "+(yTexto-6)+" L "+xp+" "+(ya+38),class:"g2l1-ptr","marker-end":"url(#g2l1-fl)"});
+    svg.appendChild(p);
+    const t=mk("text",{x:xp,y:yTexto+8,"text-anchor":"middle"});t.textContent="a";svg.appendChild(t);
+    const cab=$("#g2l1-cab");
+    const nom=a.arr===base?"arreglo["+a.off+"]":"arreglo nuevo[0]";
+    const cont=[];for(let i=0;i<a.len;i++)cont.push(a.arr.cells[a.off+i]);
+    cab.innerHTML='<div><b>puntero</b>→ '+nom+'</div><div><b>len</b>'+a.len+'</div><div><b>cap</b>'+a.cap+'</div><div><b>a</b>['+cont.join(" ")+']</div><div><b>arreglo</b>['+base.cells.join(" ")+']</div>';
+  }
+  function crecer(){
+    const nc=a.cap===0?1:a.cap*2;
+    const cells=[];for(let i=0;i<a.len;i++)cells.push(a.arr.cells[a.off+i]);
+    nuevo={cells:cells,nombre:"nuevo"};
+    return nc;
+  }
+  $("#g2l1-app").addEventListener("click",()=>{
+    if(a.arr.cells.length>=TOPE||a.cap>=TOPE){leyenda("El laboratorio llega hasta capacidad "+TOPE+": pulsa «Reiniciar».");return;}
+    const v="n"+(n++);
+    if(a.len<a.cap){
+      const i=a.off+a.len;
+      const previo=a.arr.cells[i];
+      a.arr.cells[i]=v;a.len++;
+      if(a.arr===base){
+        pisadas.push("arreglo:"+i);
+        leyenda("<b>Cupo (len "+(a.len-1)+" &lt; cap "+a.cap+").</b> <code>append</code> escribió <b>"+v+"</b> en <code>arreglo["+i+"]</code>"+(previo!==undefined?" y <b>pisó «"+previo+"»</b>":"")+". El arreglo original cambió: <code>a</code> y <code>arreglo</code> comparten memoria.");
+      }else{
+        leyenda("<b>Cupo (len "+(a.len-1)+" &lt; cap "+a.cap+").</b> <code>append</code> escribió <b>"+v+"</b> en el arreglo propio de <code>a</code>. El original no se entera.");
+      }
+    }else{
+      const viejaCap=a.cap;
+      const nc=crecer();
+      nuevo.cells.push(v);
+      for(let i=nuevo.cells.length;i<nc;i++)nuevo.cells[i]=undefined;
+      a={arr:nuevo,off:0,len:a.len+1,cap:nc};
+      pisadas=pisadas.filter(x=>x.startsWith("arreglo"));
+      leyenda("<b>No cabe (len = cap = "+viejaCap+").</b> Go reservó un arreglo nuevo de capacidad <b>"+nc+"</b> (duplica), copió los elementos y agregó <b>"+v+"</b>. Desde ahora <code>a</code> ya no comparte memoria con <code>arreglo</code>. Por eso se escribe <code>a = append(a, …)</code>.");
+    }
+    pintar();
+  });
+  $("#g2l1-set").addEventListener("click",()=>{
+    if(a.len===0){leyenda("<b>a está vacío.</b> <code>a[0] = …</code> daría <code>panic: runtime error: index out of range [0] with length 0</code>. Haz primero un <code>append</code>.");return;}
+    const i=a.off;
+    a.arr.cells[i]="A0";
+    if(a.arr===base){
+      pisadas.push("arreglo:"+i);
+      leyenda("<b>a[0] = «A0».</b> Como <code>a</code> apunta al arreglo original, cambió <code>arreglo["+i+"]</code>: <b>el cambio se ve en los dos</b>.");
+    }else{
+      leyenda("<b>a[0] = «A0».</b> <code>a</code> ya tiene su propio arreglo, así que el original <b>no cambió</b>: conserva sus valores.");
+    }
+    pintar();
+  });
+  $("#g2l1-clon").addEventListener("click",()=>{
+    const cells=[];for(let i=0;i<a.len;i++)cells.push(a.arr.cells[a.off+i]);
+    nuevo={cells:cells,nombre:"nuevo"};
+    a={arr:nuevo,off:0,len:cells.length,cap:cells.length};
+    pisadas=pisadas.filter(x=>x.startsWith("arreglo"));
+    pintar();
+    leyenda("<b>slices.Clone(a).</b> Copió los "+a.len+" elementos a un arreglo nuevo (capacidad "+a.cap+", justa): <code>a</code> es independiente. Un <code>append</code> ya no puede pisar el original.");
+  });
+  $("#g2l1-rein").addEventListener("click",reiniciar);
+  $("#g2l1-corte").addEventListener("change",reiniciar);
+  reiniciar();
+})();
+</script>
+</body>
+</html>

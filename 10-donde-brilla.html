@@ -1,0 +1,704 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dónde brilla · Go · Go</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Go, el lenguaje que Google diseñó para servicios de red e infraestructura: simple a propósito, con errores como valores, interfaces implícitas y concurrencia con goroutines y canales, explicada con animaciones.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="donde-brilla">
+<header class="topbar"><a class="brand" href="index.html"><b>Go</b></a><span class="eyebrow">Curso visual e interactivo · Desarrollo de software</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 10 DE 10</span><h1>Dónde brilla Go</h1><p class="lede">El verificador de Gonzalo Zambrano es ahora un binario de línea de comandos que se copia y corre. Falta el último paso del curso: que los demás equipos de Tienda Ejemplo puedan preguntarle a cualquier hora, por la red, cómo están los cinco servicios. Este capítulo lo convierte en un servicio HTTP de unas doscientas líneas, con la biblioteca estándar, registros estructurados y un cierre ordenado, y después mira el panorama: por qué Docker, Kubernetes, Terraform y Prometheus están escritos en Go, cuándo conviene una herramienta de línea de comandos con Cobra, cuándo no conviene Go, y cómo pedirle a una herramienta de IA un servicio en Go que se pueda llevar a producción.</p></header>
+<section><h2>Servicios de red con la biblioteca estándar: <code>net/http</code>, <code>encoding/json</code> y <code>log/slog</code></h2><div class="prose"><p>Gonzalo Zambrano, el ingeniero de plataforma de Tienda Ejemplo, ya tiene su verificador: lo corre cuando quiere saber si los cinco servicios están en pie. Pero el equipo de soporte quiere ver lo mismo en un tablero, y el sistema de monitoreo quiere preguntarlo cada minuto. Ninguno va a abrir una terminal. Lo que necesitan es una dirección web que responda, y escribirla en Go casi no requiere nada más que el propio lenguaje.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en la ventanilla de un banco. Detrás hay muchos empleados atendiendo, pero a ti te atiende uno solo, de principio a fin, mientras otro empleado atiende a la persona de al lado. Y cuando el banco cierra, no echa a los clientes que ya están dentro: cierra la puerta a los nuevos y deja terminar a los que ya estaban en ventanilla. Un servidor HTTP (<i>HyperText Transfer Protocol</i>, el protocolo de la web) de Go funciona así. El <b>servidor</b> (<i>server</i>) es la puerta, cada <b>conexión</b> (y, en HTTP/2, cada <b>petición</b>, <i>request</i>) recibe su propia goroutine (el empleado que la atiende de principio a fin) y el <b>cierre ordenado</b> (<i>graceful shutdown</i>) es la hora de cierre del banco.</p></div><div class="prose"><p>En muchos lenguajes, un servicio web empieza por elegir un <i>framework</i> (Flask, Express, Spring). En Go, la biblioteca estándar ya trae lo necesario y se usa en producción tal cual. Tres paquetes bastan para el servicio del capítulo:</p><ul><li><b><code>net/http</code></b> es el servidor y el cliente HTTP. <code>http.Server</code> atiende cada conexión (y, en HTTP/2, cada petición) en su propia goroutine, sin que tengas que programar nada de concurrencia: es el <a href="https://aaramirez.github.io/go/05-goroutines.html" target="_blank" rel="noopener">planificador del capítulo 5</a> el que reparte el trabajo. Desde Go 1.22, su <b>enrutador</b> (<i>router</i>: decide qué código atiende cada ruta; es <code>http.ServeMux</code>) entiende <b>patrones con método y comodines</b>: <code>"GET /estado"</code> solo atiende ese método, y <code>"GET /pedidos/{id}"</code> captura la parte variable con <code>r.PathValue("id")</code>.</li><li><b><code>encoding/json</code></b> convierte structs en JSON (<i>JavaScript Object Notation</i>, un formato de texto para intercambiar datos) y al revés. Los campos del struct llevan una etiqueta que dice cómo se llaman en el JSON (<code>json:"duracionMs"</code>).</li><li><b><code>log/slog</code></b> (desde Go 1.21) escribe <b>registros estructurados</b> (<i>structured logs</i>): en lugar de una frase suelta, cada línea es un mensaje con pares clave-valor (<code>metodo=GET ruta=/estado estado=200</code>) que otra herramienta puede filtrar y contar.</li></ul><p>Este es el servicio más pequeño posible que responde JSON, y la forma de leer su estructura: un enrutador, un patrón y un <b>manejador</b> (<i>handler</i>: la función que recibe la petición y escribe la respuesta).</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">mux := http.NewServeMux()</span>
+<span class="ln">mux.HandleFunc("GET /estado", func(w http.ResponseWriter, r *http.Request) {</span>
+<span class="ln">	w.Header().Set("Content-Type", "application/json")</span>
+<span class="ln">	json.NewEncoder(w).Encode(map[string]any{"data": datos})</span>
+<span class="ln">})</span>
+<span class="ln">http.ListenAndServe("127.0.0.1:8300", mux)</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El manejador recibe dos cosas: <code>w</code>, donde escribe la respuesta, y <code>r</code>, la petición que llegó. Todo lo demás (estado, cabeceras, cuerpo) se escribe en <code>w</code>. En una línea para comparar: es lo que en Python hace <code>@app.get("/estado")</code> de Flask, y en JavaScript <code>app.get("/estado", …)</code> de Express, solo que aquí el «framework» es la biblioteca estándar, y el servidor no es un proceso aparte (Gunicorn, Node): es el mismo binario.</p></div><div class="practica"><div class="practica-title"><span class="tag">En el navegador</span><h3>Un manejador, su enrutador y su registro, en el Go Playground</h3></div><p>Vas a probar el enrutador de Go 1.22 y <code>slog</code> sin instalar nada. Necesitas un navegador. El Playground (https://go.dev/play/) es público, gratuito y sin registro, y no deja abrir puertos de red, así que el código usa <code>httptest.NewRecorder</code>, que hace de cliente dentro del mismo programa.</p><ol class="steps"><li><span>Abre https://go.dev/play/ y borra el programa de ejemplo.</span></li><li><span>Pega este código y pulsa <b>Run</b>:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">package main</span>
+<span class="ln"></span>
+<span class="ln">import (</span>
+<span class="ln">	"encoding/json"</span>
+<span class="ln">	"fmt"</span>
+<span class="ln">	"log/slog"</span>
+<span class="ln">	"net/http"</span>
+<span class="ln">	"net/http/httptest"</span>
+<span class="ln">	"os"</span>
+<span class="ln">	"strings"</span>
+<span class="ln">)</span>
+<span class="ln"></span>
+<span class="ln">func main() {</span>
+<span class="ln">	// Registro estructurado en la salida estándar, sin la hora: así la salida es siempre la misma.</span>
+<span class="ln">	registro := slog.New(slog.NewTextHandler(os.Stdout, &amp;slog.HandlerOptions{</span>
+<span class="ln">		ReplaceAttr: func(grupos []string, a slog.Attr) slog.Attr {</span>
+<span class="ln">			if a.Key == slog.TimeKey {</span>
+<span class="ln">				return slog.Attr{}</span>
+<span class="ln">			}</span>
+<span class="ln">			return a</span>
+<span class="ln">		},</span>
+<span class="ln">	}))</span>
+<span class="ln"></span>
+<span class="ln">	// Un enrutador con un solo patrón: el método y la ruta van juntos.</span>
+<span class="ln">	mux := http.NewServeMux()</span>
+<span class="ln">	mux.HandleFunc("GET /estado", func(w http.ResponseWriter, r *http.Request) {</span>
+<span class="ln">		w.Header().Set("Content-Type", "application/json")</span>
+<span class="ln">		json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{</span>
+<span class="ln">			{"servicio": "pedidos", "estado": 200, "ok": true},</span>
+<span class="ln">			{"servicio": "envios", "estado": 503, "ok": false},</span>
+<span class="ln">		}})</span>
+<span class="ln">	})</span>
+<span class="ln"></span>
+<span class="ln">	// httptest.NewRecorder hace de cliente sin abrir ningún puerto: por eso corre en el Playground.</span>
+<span class="ln">	for _, linea := range []string{"GET /estado", "GET /nada", "POST /estado"} {</span>
+<span class="ln">		metodo, ruta, _ := strings.Cut(linea, " ")</span>
+<span class="ln">		peticion := httptest.NewRequest(metodo, ruta, nil)</span>
+<span class="ln">		grabador := httptest.NewRecorder()</span>
+<span class="ln">		mux.ServeHTTP(grabador, peticion)</span>
+<span class="ln">		registro.Info("peticion", "metodo", metodo, "ruta", ruta, "estado", grabador.Code)</span>
+<span class="ln">		if grabador.Code == http.StatusOK {</span>
+<span class="ln">			fmt.Print(grabador.Body.String())</span>
+<span class="ln">		}</span>
+<span class="ln">	}</span>
+<span class="ln">}</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 45 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Lee las cuatro líneas de salida.</span></li><li><span>Cambia el patrón <code>"GET /estado"</code> por <code>"/estado"</code> (sin método) y vuelve a ejecutar.</span></li><li><span>Cambia <code>slog.NewTextHandler</code> por <code>slog.NewJSONHandler</code> y vuelve a ejecutar.</span></li></ol><p><b>Qué observar:</b> con el patrón original, <code>GET /estado</code> responde 200 (con el JSON), <code>GET /nada</code> responde 404 y <code>POST /estado</code> responde 405: el enrutador distingue la ruta y el método, y cada petición deja una línea <code>level=INFO msg=peticion metodo=… ruta=… estado=…</code>. En el paso 4, <code>POST /estado</code> pasa a dar 200: sin método, el patrón acepta cualquiera. En el paso 5, cada línea se vuelve un objeto JSON, que es lo que prefieren las herramientas que recogen registros. El JSON del cuerpo sale con las claves ordenadas alfabéticamente (<code>estado</code>, <code>ok</code>, <code>servicio</code>), porque Go ordena las claves de un <code>map</code>.</p></div></section>
+<section><h2>El verificador de servicios convertido en un servicio HTTP</h2><div class="prose"><p>El servicio del curso está en <code>cap10-donde-brilla/servicio/main.go</code>. Escucha en <code>127.0.0.1:8300</code> y tiene una sola ruta, <code>GET /estado</code>: revisa a la vez los cinco servicios de <code>servicios.txt</code> y responde el resultado en JSON dentro del sobre <code>{"data": […]}</code> que usan los cursos. Cada petición recorre este camino:</p></div><figure class="fig fig-flujo" id="10-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 400" style="min-width:740px" role="img" aria-label="Una petición a GET /estado por dentro. Un cliente pide /estado al servidor de net/http, que atiende cada conexión (y, en HTTP/2, cada petición) en su propia goroutine. El enrutador reconoce el patrón GET /estado y pasa por el registro de peticiones, que anota el método, la ruta, el estado y la duración con log/slog. El manejador crea un contexto con plazo a partir del contexto de la petición y lanza cinco goroutines, una por servicio, que consultan pedidos, pagos, inventario, envios y notificaciones a la vez. Al terminar todas, el manejador responde 200 con un JSON dentro del sobre data. El plazo por omisión es 2 segundos y se puede cambiar con el parámetro plazo.">
+<defs>
+<marker id="f10d1-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<rect x="20" y="150" width="110" height="70" rx="10" class="d-casa" />
+<text x="75" y="180" class="t t-b k-casa" text-anchor="middle">Cliente</text>
+<text x="75" y="200" class="t t-s t-mono t-m" text-anchor="middle">GET /estado</text>
+<rect x="170" y="150" width="140" height="78" rx="10" class="c-tra" />
+<text x="240" y="176" class="t t-b t-mono k-tra" text-anchor="middle">http.Server</text>
+<text x="240" y="191" class="t t-xs t-m" text-anchor="middle">UNA GOROUTINE POR</text>
+<text x="240" y="203" class="t t-xs t-m" text-anchor="middle">CONEXIÓN (HTTP/2:</text>
+<text x="240" y="215" class="t t-xs t-m" text-anchor="middle">POR PETICIÓN)</text>
+<rect x="350" y="150" width="140" height="70" rx="10" class="c-apl" />
+<text x="420" y="176" class="t t-b t-mono k-apl" text-anchor="middle">ServeMux</text>
+<text x="420" y="196" class="t t-s t-mono t-m" text-anchor="middle">&quot;GET /estado&quot;</text>
+<rect x="530" y="150" width="130" height="70" rx="10" class="c-red" />
+<text x="595" y="176" class="t t-b t-mono k-red" text-anchor="middle">registrar</text>
+<text x="595" y="196" class="t t-xs t-m" text-anchor="middle">LOG slog POR</text>
+<text x="595" y="209" class="t t-xs t-m" text-anchor="middle">CADA PETICIÓN</text>
+<path d="M130 185H170" class="ln" marker-end="url(#f10d1-a)"/>
+<path d="M310 185H350" class="ln" marker-end="url(#f10d1-a)"/>
+<path d="M490 185H530" class="ln" marker-end="url(#f10d1-a)"/>
+<rect x="540" y="260" width="320" height="56" rx="10" class="caja" />
+<text x="700" y="283" class="t t-s t-b" text-anchor="middle">manejador de /estado</text>
+<text x="700" y="302" class="t t-xs t-m t-mono" text-anchor="middle">context.WithTimeout(r.Context(), plazo)</text>
+<path d="M595 220C595 240 640 245 660 260" class="ln" marker-end="url(#f10d1-a)"/>
+<rect x="700" y="20" width="180" height="28" rx="6" class="c-apl" />
+<text x="790" y="39" class="t t-s t-mono k-apl" text-anchor="middle">pedidos  :8000</text>
+<rect x="700" y="56" width="180" height="28" rx="6" class="c-apl" />
+<text x="790" y="75" class="t t-s t-mono k-apl" text-anchor="middle">pagos  :8201</text>
+<rect x="700" y="92" width="180" height="28" rx="6" class="c-apl" />
+<text x="790" y="111" class="t t-s t-mono k-apl" text-anchor="middle">inventario  :8202</text>
+<rect x="700" y="128" width="180" height="28" rx="6" class="c-apl" />
+<text x="790" y="147" class="t t-s t-mono k-apl" text-anchor="middle">envios  :8203</text>
+<rect x="700" y="164" width="180" height="28" rx="6" class="c-apl" />
+<text x="790" y="183" class="t t-s t-mono k-apl" text-anchor="middle">notificaciones  :8204</text>
+<path d="M780 260C780 240 800 220 800 196" class="ln" marker-end="url(#f10d1-a)"/>
+<text x="818" y="226" class="t t-xs t-m" text-anchor="start">5 GOROUTINES,</text>
+<text x="818" y="240" class="t t-xs t-m" text-anchor="start">A LA VEZ</text>
+<rect x="20" y="260" width="500" height="120" rx="10" class="caja" />
+<text x="36" y="284" class="t t-xs t-m" text-anchor="start">LO QUE RESPONDE (200, JSON)</text>
+<text x="36" y="308" class="t t-s t-mono" text-anchor="start">{&quot;data&quot;: [</text>
+<text x="52" y="326" class="t t-s t-mono" text-anchor="start">{&quot;servicio&quot;:&quot;pedidos&quot;, &quot;estado&quot;:200, &quot;duracionMs&quot;:125, &quot;ok&quot;:true},</text>
+<text x="52" y="344" class="t t-s t-mono" text-anchor="start">{&quot;servicio&quot;:&quot;envios&quot;, &quot;estado&quot;:503, &quot;ok&quot;:false}, …</text>
+<text x="36" y="362" class="t t-s t-mono" text-anchor="start">]}</text>
+<path d="M540 290H520" class="ln" marker-end="url(#f10d1-a)"/>
+<text x="20" y="30" class="t t-xs t-m" text-anchor="start">plazo: 2 s por omisión,</text>
+<text x="20" y="44" class="t t-xs t-m" text-anchor="start">o ?plazo=500ms</text>
+</svg></div><figcaption><b>Una petición a <code>GET /estado</code> por dentro.</b> El cliente pide <code>/estado</code> al servidor de <code>net/http</code>, que atiende cada conexión (y, en HTTP/2, cada petición) en su propia goroutine. El enrutador reconoce el patrón <code>"GET /estado"</code>, y un <i>middleware</i> (una capa intermedia que envuelve a cada manejador) de registro (<code>registrar</code>) anota con <code>log/slog</code> el método, la ruta, el estado y la duración de cada petición. El manejador crea un contexto con plazo a partir del de la petición y lanza cinco goroutines, una por servicio, que consultan a la vez a pedidos, pagos, inventario, envios y notificaciones. Cuando terminan todas, responde 200 con el JSON. El plazo es de 2 s, o el que diga <code>?plazo=500ms</code>.</figcaption></figure><div class="prose"><p>El manejador reúne casi todo lo que el curso enseñó. Valida el parámetro opcional <code>plazo</code>, crea un contexto con plazo a partir del de la petición (el <a href="https://aaramirez.github.io/go/07-context-y-sincronizacion.html" target="_blank" rel="noopener">capítulo 7</a>: si quien pregunta se va, las cinco revisiones se cancelan), lanza una goroutine por servicio con un <code>WaitGroup</code> (el <a href="https://aaramirez.github.io/go/05-goroutines.html" target="_blank" rel="noopener">capítulo 5</a>) y escribe el resultado:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">ctx, cancelar := context.WithTimeout(r.Context(), plazo)</span>
+<span class="ln">defer cancelar()</span>
+<span class="ln"></span>
+<span class="ln">resultados := revisarTodos(ctx, cliente, lista)</span>
+<span class="ln">salida := make([]estado, len(resultados))</span>
+<span class="ln">for i, res := range resultados {</span>
+<span class="ln">	salida[i] = aEstado(res)</span>
+<span class="ln">}</span>
+<span class="ln">escribirJSON(registro, w, http.StatusOK, map[string]any{"data": salida})</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p><code>estado</code> es el struct que se convierte en JSON, con sus etiquetas, y <code>aEstado</code> lo arma a partir del <code>Resultado</code> del paquete <code>servicios</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">type estado struct {</span>
+<span class="ln">	Servicio   string `json:"servicio"`</span>
+<span class="ln">	Estado     int    `json:"estado"`</span>
+<span class="ln">	DuracionMs int64  `json:"duracionMs"`</span>
+<span class="ln">	OK         bool   `json:"ok"`</span>
+<span class="ln">	Error      string `json:"error,omitempty"`</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Con el simulador corriendo, <code>GET /estado</code> responde (la duración exacta varía unos milisegundos):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">{"data":[{"servicio":"pedidos","estado":200,"duracionMs":125,"ok":true},</span>
+<span class="ln">         {"servicio":"pagos","estado":200,"duracionMs":253,"ok":true},</span>
+<span class="ln">         {"servicio":"inventario","estado":200,"duracionMs":82,"ok":true},</span>
+<span class="ln">         {"servicio":"envios","estado":503,"duracionMs":211,"ok":false},</span>
+<span class="ln">         {"servicio":"notificaciones","estado":200,"duracionMs":914,"ok":true}]}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>(La respuesta real va en una sola línea; aquí se partió para leerla.) Fíjate en una decisión de diseño: el servicio responde <b>200 aunque <code>envios</code> esté caído</b>. El 200 dice que <i>la revisión se hizo</i>; si está bien o mal cada servicio lo dice <code>ok</code> en cada entrada. Otra opción es responder 503 cuando alguno falla, para que un monitor lo detecte con solo mirar el código; ninguna es «la correcta», pero hay que elegirla a conciencia y documentarla. Con <code>GET /estado?plazo=500ms</code>, <code>notificaciones</code> queda con <code>"estado":0,"ok":false</code> y el error <code>context deadline exceeded</code>, igual que en el <a href="https://aaramirez.github.io/go/07-context-y-sincronizacion.html" target="_blank" rel="noopener">capítulo 7</a>; con <code>?plazo=mucho</code>, responde 400 con el sobre de errores de los cursos, <code>{"error":{"codigo":"plazo-invalido","mensaje":"…"}}</code>.</p><p>El <b>registro de peticiones</b> es un <i>middleware</i> (capa intermedia): una función que recibe un manejador y devuelve otro que lo envuelve. Anota cada petición después de que el manejador responde, y lo hace con pares clave-valor:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">func registrar(registro *slog.Logger, siguiente http.Handler) http.Handler {</span>
+<span class="ln">	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {</span>
+<span class="ln">		inicio := time.Now()</span>
+<span class="ln">		grabador := &amp;grabadorDeEstado{ResponseWriter: w, estado: http.StatusOK}</span>
+<span class="ln">		siguiente.ServeHTTP(grabador, r)</span>
+<span class="ln">		registro.Info("peticion", "metodo", r.Method, "ruta", r.URL.Path,</span>
+<span class="ln">			"estado", grabador.estado, "duracionMs", time.Since(inicio).Milliseconds())</span>
+<span class="ln">	})</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Cada línea que escribe el servicio es así (la hora, que <code>slog</code> pone al principio, se omite aquí):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">level=INFO msg=peticion metodo=GET ruta=/estado estado=200 duracionMs=914</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Falta lo que separa un ejemplo de un servicio que se puede dejar corriendo: <b>cerrarlo con orden</b> (<i>graceful shutdown</i>). Cuando el operador pulsa Ctrl+C, o cuando un <b>orquestador</b> (el programa que arranca, vigila y reinicia los servicios en muchos servidores; Kubernetes es el más conocido) manda la señal de terminar (<code>SIGTERM</code>), el servicio no debe cortar en seco las peticiones que están a medias. <code>signal.NotifyContext</code> convierte esas señales en la cancelación de un contexto, y <code>Server.Shutdown</code> hace el cierre: deja de aceptar conexiones nuevas, espera a que terminen las que están en curso (hasta un máximo, aquí 5 s) y recién entonces devuelve el control:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">ctx, parar := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)</span>
+<span class="ln">defer parar()</span>
+<span class="ln">// …</span>
+<span class="ln">&lt;-ctx.Done()                 // llegó la señal</span>
+<span class="ln">cierre, cancelar := context.WithTimeout(context.Background(), 5*time.Second)</span>
+<span class="ln">defer cancelar()</span>
+<span class="ln">srv.Shutdown(cierre)         // sin conexiones nuevas; espera las que están en curso</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div></div><figure class="fig fig-flujo" id="10-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 380" style="min-width:740px" role="img" aria-label="El cierre ordenado del servicio, en una línea de tiempo. Arriba, la señal: el operador pulsa Ctrl+C o el orquestador manda SIGTERM, y signal.NotifyContext cancela el contexto. En el carril del servidor, antes de la señal, atiende peticiones; con la señal pasa a «cierre ordenado»: Shutdown deja de aceptar conexiones nuevas, espera a que terminen las peticiones en curso y, como mucho, 5 segundos. Una petición que ya estaba en curso termina con su 200. Una petición nueva que llega después de la señal es rechazada porque el puerto ya no acepta conexiones. Al final, ListenAndServe devuelve http.ErrServerClosed y el servicio escribe «servicio detenido» y sale con código 0.">
+<defs>
+<marker id="f10d2-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<text x="20" y="28" class="t t-xs t-m" text-anchor="start">tiempo →</text>
+<text x="20" y="84" class="t t-b" text-anchor="start">Operador</text>
+<text x="20" y="100" class="t t-xs t-m" text-anchor="start">u orquestador</text>
+<rect x="400" y="62" width="150" height="44" rx="8" class="c-red" />
+<text x="475" y="82" class="t t-s t-b k-red" text-anchor="middle">Ctrl+C · SIGTERM</text>
+<text x="475" y="98" class="t t-xs t-m" text-anchor="middle">NotifyContext cancela ctx</text>
+<text x="20" y="184" class="t t-b" text-anchor="start">Servidor</text>
+<text x="20" y="200" class="t t-xs t-m" text-anchor="start">(http.Server)</text>
+<rect x="170" y="162" width="230" height="44" rx="8" class="c-apl" />
+<text x="285" y="189" class="t t-s k-apl" text-anchor="middle">atiende peticiones</text>
+<rect x="400" y="162" width="300" height="44" rx="8" class="c-tra" />
+<text x="550" y="182" class="t t-s t-b k-tra" text-anchor="middle">Shutdown: cierre ordenado</text>
+<text x="550" y="198" class="t t-xs t-m" text-anchor="middle">sin conexiones nuevas · espera las que están en curso · máx. 5 s</text>
+<rect x="700" y="162" width="180" height="44" rx="8" class="caja" />
+<text x="790" y="189" class="t t-s t-m" text-anchor="middle">«servicio detenido»</text>
+<path d="M475 106V162" class="ln" marker-end="url(#f10d2-a)"/>
+<text x="20" y="268" class="t t-b" text-anchor="start">Petición A</text>
+<text x="20" y="284" class="t t-xs t-m" text-anchor="start">ya estaba en curso</text>
+<rect x="290" y="248" width="360" height="40" rx="8" class="c-red" />
+<text x="470" y="273" class="t t-s k-red" text-anchor="middle">revisando 5 servicios… responde 200</text>
+<text x="20" y="338" class="t t-b" text-anchor="start">Petición B</text>
+<text x="20" y="354" class="t t-xs t-m" text-anchor="start">llega después de la señal</text>
+<circle cx="530" cy="338" r="14" class="c-red" />
+<text x="530" y="343" class="t t-b k-red" text-anchor="middle">✗</text>
+<text x="556" y="343" class="t t-s t-m" text-anchor="start">conexión rechazada: el servidor ya no acepta nuevas</text>
+<path d="M400 120V320" class="vida"/>
+<text x="400" y="128" class="t t-xs t-m" text-anchor="end">señal</text>
+<path d="M650 120V300" class="vida"/>
+<text x="650" y="318" class="t t-xs t-m" text-anchor="middle">A terminó:</text>
+<text x="650" y="332" class="t t-xs t-m" text-anchor="middle">Shutdown vuelve</text>
+</svg></div><figcaption><b>El cierre ordenado.</b> Una línea de tiempo con tres carriles. El operador pulsa Ctrl+C (o el orquestador manda <code>SIGTERM</code>) y <code>NotifyContext</code> cancela el contexto. El servidor pasa de «atiende peticiones» a «cierre ordenado»: <code>Shutdown</code> no acepta conexiones nuevas y espera hasta 5 s. La petición A, que ya estaba en curso, termina con su 200. La petición B, que llega después de la señal, es rechazada: el servidor ya no acepta conexiones. Al final <code>ListenAndServe</code> devuelve <code>http.ErrServerClosed</code> y el servicio escribe «servicio detenido».</figcaption></figure><div class="prose"><p>Esto está comprobado: una petición a <code>/estado</code> que estaba en curso (tarda 0,9 s por <code>notificaciones</code>), con la señal de parada llegando 0,3 s después, terminó con su 200, y el servicio salió con código 0 escribiendo <code>cierre ordenado: se dejan terminar las peticiones en curso</code> y después <code>servicio detenido</code>. Y una prueba automática del proyecto (<code>go test ./cap10-donde-brilla/...</code>) lo verifica con un servicio lento.</p></div><div class="lab" id="10-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>El verificador como servicio: envíale peticiones desde la página y mira las respuestas y la latencia</h3></div><p class="hint">Elige una petición y pulsa Enviar. Verás las cinco revisiones correr a la vez, la respuesta (el código, el JSON o el texto), cuánto tardó y la línea de registro que escribiría <code>slog</code>. Empieza con <code>GET /estado</code>: la respuesta tarda lo que el más lento, unos 0,9 s, y no la suma. Después usa <code>GET /estado?plazo=…</code> y baja el plazo con el deslizador: mira cuáles vencen. Termina con <code>GET /nada</code>, <code>POST /estado</code> y un plazo inválido, y compara los tres códigos de error. Es una simulación con las demoras del simulador y las respuestas reales del servicio.</p><style>
+[id="10-lab-1"] .opciones{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+[id="10-lab-1"] .g10l1-rot{font:700 .7rem var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:4px}
+[id="10-lab-1"] .g10l1-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
+@media (min-width:860px){[id="10-lab-1"] .g10l1-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+[id="10-lab-1"] .g10l1-pre{font:500 .78rem/1.55 var(--f-mono);font-variant-ligatures:none;background:var(--paper);border-radius:8px;padding:8px 10px;margin:0;overflow-x:auto;white-space:pre;min-height:3.2em}
+[id="10-lab-1"] #g10l1-res,[id="10-lab-1"] #g10l1-log{white-space:pre-wrap;overflow-wrap:anywhere}
+[id="10-lab-1"] .g10l1-svg{width:100%;max-width:640px;display:block;height:auto;font-family:var(--f-display)}
+[id="10-lab-1"] .g10l1-svg text{fill:var(--muted);font-size:11px}
+[id="10-lab-1"] .g10l1-svg .g10l1-n{font-family:var(--f-mono);fill:var(--ink)}
+[id="10-lab-1"] .g10l1-svg .g10l1-fondo{fill:var(--paper);stroke:var(--line);stroke-width:1}
+[id="10-lab-1"] .g10l1-svg .g10l1-b{fill:var(--accent);opacity:.55}
+[id="10-lab-1"] .g10l1-svg .g10l1-b.g10l1-ok{fill:var(--good);opacity:1}
+[id="10-lab-1"] .g10l1-svg .g10l1-b.g10l1-503{fill:var(--warm);opacity:1}
+[id="10-lab-1"] .g10l1-svg .g10l1-b.g10l1-venc{fill:var(--muted);opacity:1}
+[id="10-lab-1"] .g10l1-svg .g10l1-plazo{stroke:var(--warm);stroke-width:2;stroke-dasharray:5 4}
+[id="10-lab-1"] .g10l1-svg .g10l1-eje{stroke:var(--line);stroke-width:1}
+[id="10-lab-1"] .g10l1-leyenda{display:flex;flex-wrap:wrap;gap:12px;font:500 .76rem var(--f-display);color:var(--muted)}
+[id="10-lab-1"] .g10l1-leyenda i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+[id="10-lab-1"] .g10l1-est{font:700 1.2rem var(--f-display);font-variant-numeric:tabular-nums}
+[id="10-lab-1"] .g10l1-est.g10l1-b200{color:var(--good)}
+[id="10-lab-1"] .g10l1-est.g10l1-b4{color:var(--warm)}
+[id="10-lab-1"] .readout.texto{display:block;line-height:1.55}
+</style>
+<p class="hint">Las cifras exactas de una corrida real varían unos milisegundos; con un plazo muy corto el borde puede cambiar, sobre todo en una máquina ocupada.</p>
+<div class="opciones">
+  <label>Petición
+    <select id="g10l1-pet" aria-label="Petición que se envía">
+      <option value="estado">GET /estado</option>
+      <option value="plazo">GET /estado?plazo=… (eliges el plazo)</option>
+      <option value="mal">GET /estado?plazo=mucho</option>
+      <option value="nada">GET /nada</option>
+      <option value="post">POST /estado</option>
+    </select></label>
+  <label>Plazo (solo con ?plazo=…)
+    <input type="range" id="g10l1-plazo" min="100" max="2000" step="50" value="500" aria-label="Plazo en milisegundos"> <output id="g10l1-plazo-o">500 ms</output></label>
+  <label>Velocidad
+    <select id="g10l1-vel" aria-label="Velocidad de la animación"><option value="0.25">Lenta (×0,25)</option><option value="1">Real (×1)</option><option value="4">Rápida (×4)</option></select></label>
+</div>
+<div class="btns">
+  <button type="button" id="g10l1-enviar">Enviar la petición</button>
+  <button type="button" id="g10l1-reiniciar">Reiniciar</button>
+</div>
+<div class="g10l1-grid">
+  <div>
+    <span class="g10l1-rot">La petición</span>
+    <pre class="g10l1-pre" id="g10l1-req" aria-label="Petición HTTP"></pre>
+    <span class="g10l1-rot" style="margin-top:10px">Dentro del servicio: una goroutine por servicio</span>
+    <svg class="g10l1-svg" id="g10l1-svg" viewBox="0 0 320 220" role="img" aria-label="Línea de tiempo con cinco barras, una por servicio, que crecen hasta que el servicio responde o vence el plazo"></svg>
+    <div class="g10l1-leyenda"><span><i style="background:var(--good)"></i>200</span><span><i style="background:var(--warm)"></i>503</span><span><i style="background:var(--muted)"></i>venció el plazo</span></div>
+  </div>
+  <div>
+    <span class="g10l1-rot">La respuesta</span>
+    <div><span class="g10l1-est" id="g10l1-est">—</span> <span id="g10l1-lat" style="color:var(--muted);font:500 .8rem var(--f-mono)"></span></div>
+    <pre class="g10l1-pre" id="g10l1-res" aria-label="Respuesta HTTP"></pre>
+    <span class="g10l1-rot" style="margin-top:10px">El registro (log/slog)</span>
+    <pre class="g10l1-pre" id="g10l1-log" aria-label="Línea de registro"></pre>
+  </div>
+</div>
+<div class="readout texto" aria-live="polite"><span id="g10l1-out"></span></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Levanta el servicio, pregúntale con <code>curl</code> y ciérralo con Ctrl+C</h3></div><p>Vas a correr el simulador y el servicio, y a preguntarle por la red. Necesitas Go y el proyecto <code>verificador-go</code> (<a href="https://aaramirez.github.io/go/verificador-go.zip" target="_blank" rel="noopener">verificador-go.zip</a>), y <b>tres terminales</b> abiertas en la raíz del proyecto. En la primera:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go run ./cmd/simulador</code><button type="button" class="copiar">Copiar</button></div></div></div><p>En la segunda, el servicio (se queda corriendo, y se detiene con Ctrl+C):</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>go run ./cap10-donde-brilla/servicio</code><button type="button" class="copiar">Copiar</button></div></div></div><p>En la tercera, las preguntas:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>curl.exe http://127.0.0.1:8300/estado</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl.exe "http://127.0.0.1:8300/estado?plazo=500ms"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl.exe -i "http://127.0.0.1:8300/estado?plazo=mucho"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl.exe -i http://127.0.0.1:8300/nada</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl.exe -i -X POST http://127.0.0.1:8300/estado</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>curl http://127.0.0.1:8300/estado</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl "http://127.0.0.1:8300/estado?plazo=500ms"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl -i "http://127.0.0.1:8300/estado?plazo=mucho"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl -i http://127.0.0.1:8300/nada</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl -i -X POST http://127.0.0.1:8300/estado</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Después de cada orden, mira la segunda terminal: el servicio escribió una línea por petición.</span></li><li><span>Compara el JSON de <code>/estado</code> con el de <code>?plazo=500ms</code>: busca <code>notificaciones</code>.</span></li><li><span>Mira los códigos de las tres últimas órdenes (<code>-i</code> los muestra).</span></li><li><span>En la segunda terminal, pulsa Ctrl+C y lee lo que escribe el servicio al cerrar. Para ver el cierre ordenado de verdad, pide <code>/estado</code> en la tercera y, sin esperar, pulsa Ctrl+C en la segunda.</span></li></ol><p><b>Qué observar:</b> el primer JSON trae las cinco entradas, con <code>envios</code> en <code>"estado":503,"ok":false</code>; la respuesta tarda unos 0,9 s. Con <code>plazo=500ms</code>, <code>notificaciones</code> trae <code>"ok":false</code> y <code>context deadline exceeded</code>, y las otras cuatro no cambian. Los tres errores dan 400 (el plazo inválido, en JSON), 404 (la ruta que no existe, en texto) y 405 (el método que no se acepta, con <code>Allow: GET, HEAD</code>). Al pulsar Ctrl+C, el servicio escribe <code>cierre ordenado: se dejan terminar las peticiones en curso</code> y después <code>servicio detenido</code>; si había una petición en curso, termina con su 200 antes del cierre.</p></div></section>
+<section><h2>Herramientas de línea de comandos: <code>flag</code> y Cobra</h2><div class="prose"><p>La segunda gran especialidad de Go son las <b>herramientas de línea de comandos</b> (<i>command-line interface</i>, CLI): programas que se corren desde una terminal. Las razones son las del <a href="https://aaramirez.github.io/go/09-herramientas.html" target="_blank" rel="noopener">capítulo 9</a>: un binario único, que se copia a cualquier máquina; compilación cruzada, que genera el de cada sistema desde una sola; arranque instantáneo (no hay una máquina virtual que levantar). El verificador ya es una: <code>cmd/verificador</code>, con sus opciones <code>-lista</code>, <code>-plazo</code> y <code>-secuencial</code>, escrito con el paquete <code>flag</code> de la biblioteca estándar, sin ninguna dependencia.</p><p><code>flag</code> alcanza mientras el programa hace <b>una cosa</b>. Cuando tiene verbos, como <code>git commit</code> o <code>kubectl get pods</code>, hace falta algo más: subcomandos, opciones propias de cada subcomando, ayuda para cada uno y autocompletado en la terminal. Para eso existe <b>Cobra</b> (<code>github.com/spf13/cobra</code>), la biblioteca de la comunidad más usada para esto: según su propio README la usan Kubernetes (<code>kubectl</code>), Hugo y la herramienta de GitHub (<code>gh</code>). Es una dependencia de terceros, se agrega con <code>go get</code>, y <b>no está en el proyecto del curso</b> (que usa solo la biblioteca estándar); aquí se ve solo su forma:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">// Fragmento ilustrativo: Cobra no está en el proyecto del curso.</span>
+<span class="ln">var plazo time.Duration</span>
+<span class="ln"></span>
+<span class="ln">var raiz = &amp;cobra.Command{Use: "verificador", Short: "Revisa los servicios de Tienda Ejemplo"}</span>
+<span class="ln"></span>
+<span class="ln">var revisar = &amp;cobra.Command{</span>
+<span class="ln">	Use:   "revisar",</span>
+<span class="ln">	Short: "Revisa todos los servicios a la vez",</span>
+<span class="ln">	RunE: func(cmd *cobra.Command, args []string) error {</span>
+<span class="ln">		return ejecutarRevision(cmd.Context(), plazo)</span>
+<span class="ln">	},</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">func init() {</span>
+<span class="ln">	revisar.Flags().DurationVar(&amp;plazo, "plazo", 2*time.Second, "tiempo máximo")</span>
+<span class="ln">	raiz.AddCommand(revisar)</span>
+<span class="ln">}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Con ese esqueleto, <code>verificador revisar --plazo 500ms</code> hace lo que hoy hace <code>verificador -plazo 500ms</code>, y <code>verificador --help</code> y <code>verificador revisar --help</code> salen solas. Un subcomando nuevo (<code>verificador listar</code>) es un <code>cobra.Command</code> más.</p></div><figure class="fig fig-comparacion" id="10-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 360" style="min-width:740px" role="img" aria-label="Dos formas de armar un programa de línea de comandos. A la izquierda, flag, de la biblioteca estándar, para un programa con una sola tarea, como el verificador: un solo comando con opciones planas, por ejemplo verificador -plazo 500ms -secuencial. A la derecha, Cobra, una biblioteca de terceros, para programas con subcomandos, como kubectl: un comando raíz con subcomandos y opciones en cada nivel, por ejemplo kubectl get pods --namespace tienda. Cobra genera la ayuda y el autocompletado de cada subcomando. Cobra no está en el proyecto del curso.">
+<defs>
+<marker id="f10d3-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<rect x="20" y="20" width="410" height="320" rx="12" class="caja" />
+<text x="36" y="46" class="t t-b" text-anchor="start">flag: una tarea, opciones planas</text>
+<text x="36" y="64" class="t t-xs t-m" text-anchor="start">BIBLIOTECA ESTÁNDAR · EL CAMINO DEL VERIFICADOR</text>
+<rect x="46" y="86" width="358" height="46" rx="8" class="c-apl" />
+<text x="225" y="115" class="t t-s t-mono k-apl" text-anchor="middle">verificador</text>
+<rect x="46" y="170" width="100" height="40" rx="8" class="caja" />
+<text x="96" y="195" class="t t-s t-mono" text-anchor="middle">-plazo 500ms</text>
+<rect x="156" y="170" width="110" height="40" rx="8" class="caja" />
+<text x="211" y="195" class="t t-s t-mono" text-anchor="middle">-secuencial</text>
+<rect x="276" y="170" width="128" height="40" rx="8" class="caja" />
+<text x="340" y="195" class="t t-s t-mono" text-anchor="middle">-lista otra.txt</text>
+<path d="M120 132L96 170" class="ln" marker-end="url(#f10d3-a)"/>
+<path d="M225 132L211 170" class="ln" marker-end="url(#f10d3-a)"/>
+<path d="M330 132L340 170" class="ln" marker-end="url(#f10d3-a)"/>
+<text x="36" y="250" class="t t-s t-m" text-anchor="start">· Sin dependencias: viene con Go.</text>
+<text x="36" y="270" class="t t-s t-m" text-anchor="start">· Una función por tipo: String, Duration, Bool.</text>
+<text x="36" y="290" class="t t-s t-m" text-anchor="start">· La ayuda sale sola con -h.</text>
+<text x="36" y="316" class="t t-s t-b" text-anchor="start">Basta cuando el programa hace una cosa.</text>
+<rect x="470" y="20" width="410" height="320" rx="12" class="caja" />
+<text x="486" y="46" class="t t-b" text-anchor="start">Cobra: subcomandos, como kubectl</text>
+<text x="486" y="64" class="t t-xs t-m" text-anchor="start">BIBLIOTECA DE TERCEROS · NO ESTÁ EN EL PROYECTO</text>
+<rect x="500" y="86" width="120" height="40" rx="8" class="c-tra" />
+<text x="560" y="111" class="t t-s t-mono k-tra" text-anchor="middle">kubectl</text>
+<rect x="660" y="86" width="100" height="40" rx="8" class="c-tra" />
+<text x="710" y="111" class="t t-s t-mono k-tra" text-anchor="middle">get</text>
+<rect x="780" y="86" width="90" height="40" rx="8" class="c-tra" />
+<text x="825" y="111" class="t t-s t-mono k-tra" text-anchor="middle">apply</text>
+<path d="M620 106H660" class="ln" marker-end="url(#f10d3-a)"/>
+<path d="M590 126C620 150 760 150 790 126" class="ln" marker-end="url(#f10d3-a)"/>
+<rect x="640" y="170" width="100" height="40" rx="8" class="c-tra" />
+<text x="690" y="195" class="t t-s t-mono k-tra" text-anchor="middle">pods</text>
+<rect x="760" y="170" width="110" height="40" rx="8" class="caja" />
+<text x="815" y="195" class="t t-s t-mono" text-anchor="middle">-n tienda</text>
+<path d="M705 126L690 170" class="ln" marker-end="url(#f10d3-a)"/>
+<path d="M740 126C760 140 800 150 810 170" class="ln ln-d" marker-end="url(#f10d3-a)"/>
+<text x="486" y="250" class="t t-s t-m" text-anchor="start">· Subcomandos, opciones por subcomando.</text>
+<text x="486" y="270" class="t t-s t-m" text-anchor="start">· Genera la ayuda de cada uno y el autocompletado.</text>
+<text x="486" y="290" class="t t-s t-m" text-anchor="start">· Se baja con go get: es una dependencia.</text>
+<text x="486" y="316" class="t t-s t-b" text-anchor="start">Conviene cuando el programa tiene verbos.</text>
+</svg></div><figcaption><b>Dos formas de armar una herramienta de línea de comandos.</b> A la izquierda, <code>flag</code>, de la biblioteca estándar: un solo comando con opciones planas, como <code>verificador -plazo 500ms -secuencial</code>; sin dependencias, la ayuda sale sola con <code>-h</code>; basta cuando el programa hace una sola cosa. A la derecha, Cobra, una biblioteca de terceros: un comando raíz con subcomandos y opciones en cada nivel, como <code>kubectl get pods -n tienda</code>; genera la ayuda de cada uno y el autocompletado; conviene cuando el programa tiene verbos.</figcaption></figure></section>
+<section><h2>Infraestructura: Docker, Kubernetes, Terraform y Prometheus están escritos en Go</h2><div class="prose"><p>Si miras los programas que mueven la infraestructura de las empresas modernas, aparece un patrón: <b>Docker</b>, <b>Kubernetes</b>, <b>Terraform</b> y <b>Prometheus</b> están escritos en Go. Primero, qué hace cada uno:</p><ul><li><b>Docker</b> empaqueta un programa con lo que necesita y lo corre aislado, en un contenedor.</li><li><b>Kubernetes</b> reparte esos contenedores entre muchos servidores y los reinicia si fallan.</li><li><b>Terraform</b> describe en archivos la infraestructura (servidores, redes) y la crea o la cambia por ti.</li><li><b>Prometheus</b> recoge cada pocos segundos medidas de los servicios y avisa cuando algo se sale de lo normal.</li></ul><p>Que los cuatro estén en Go no es una coincidencia, y tampoco quiere decir que Go sea «el mejor lenguaje»: es que estos programas comparten el problema para el que Go se diseñó.</p><ul><li>Son <b>servicios de red</b> que atienden miles de conexiones a la vez (goroutines y <code>net/http</code>).</li><li>Se distribuyen como <b>un binario por componente</b> que se copia a servidores Linux de cualquier arquitectura (<code>go build</code>, compilación cruzada).</li><li>Los escriben <b>equipos grandes y cambiantes</b>, y un lenguaje pequeño con un solo formato (<code>gofmt</code>) y pocas formas de hacer lo mismo facilita que un colaborador nuevo lea y cambie el código.</li></ul></div><figure class="fig fig-arquitectura" id="10-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 420" style="min-width:740px" role="img" aria-label="Cuatro proyectos de infraestructura escritos en Go y sus partes. Docker: el cliente docker, el demonio dockerd, containerd y runc, que arranca los contenedores. Kubernetes: kube-apiserver, kube-scheduler, kube-controller-manager, kubelet, kube-proxy y la herramienta kubectl, con etcd como base de datos. Terraform: un programa principal que calcula el plan y los proveedores, que son programas aparte con los que habla. Prometheus: el servidor, que recoge métricas, Alertmanager, los exportadores como node_exporter y una interfaz web escrita en TypeScript que se incrusta en el binario de Go. Los repositorios de GitHub de estos proyectos tienen entre 88 y 99 por ciento de Go, salvo runc, que usa también scripts de shell.">
+<defs>
+<marker id="f10d4-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<rect x="20" y="20" width="200" height="380" rx="12" class="d-casa" />
+<text x="120" y="48" class="t t-b k-casa" text-anchor="middle">Docker</text>
+<text x="120" y="64" class="t t-xs t-m" text-anchor="middle">CONTENEDORES</text>
+<rect x="36" y="82" width="168" height="40" rx="8" class="caja" />
+<text x="120" y="107" class="t t-s t-mono" text-anchor="middle">docker (cliente)</text>
+<rect x="36" y="140" width="168" height="40" rx="8" class="caja" />
+<text x="120" y="165" class="t t-s t-mono" text-anchor="middle">dockerd</text>
+<rect x="36" y="198" width="168" height="40" rx="8" class="caja" />
+<text x="120" y="223" class="t t-s t-mono" text-anchor="middle">containerd</text>
+<rect x="36" y="256" width="168" height="40" rx="8" class="caja" />
+<text x="120" y="281" class="t t-s t-mono" text-anchor="middle">runc</text>
+<path d="M120 122V140" class="ln" marker-end="url(#f10d4-a)"/>
+<path d="M120 180V198" class="ln" marker-end="url(#f10d4-a)"/>
+<path d="M120 238V256" class="ln" marker-end="url(#f10d4-a)"/>
+<text x="120" y="324" class="t t-s t-m" text-anchor="middle">GitHub: Go 97 %</text>
+<text x="120" y="342" class="t t-xs t-m" text-anchor="middle">(runc: 68 %, con shell)</text>
+<rect x="240" y="20" width="210" height="380" rx="12" class="c-tra" />
+<text x="345" y="48" class="t t-b k-tra" text-anchor="middle">Kubernetes</text>
+<text x="345" y="64" class="t t-xs t-m" text-anchor="middle">ORQUESTADOR</text>
+<rect x="256" y="82" width="178" height="34" rx="8" class="caja" />
+<text x="345" y="104" class="t t-s t-mono" text-anchor="middle">kube-apiserver</text>
+<rect x="256" y="124" width="178" height="34" rx="8" class="caja" />
+<text x="345" y="146" class="t t-s t-mono" text-anchor="middle">kube-scheduler</text>
+<rect x="256" y="166" width="178" height="34" rx="8" class="caja" />
+<text x="345" y="188" class="t t-s t-mono" text-anchor="middle">kube-controller-manager</text>
+<rect x="256" y="208" width="178" height="34" rx="8" class="caja" />
+<text x="345" y="230" class="t t-s t-mono" text-anchor="middle">kubelet</text>
+<rect x="256" y="250" width="178" height="34" rx="8" class="caja" />
+<text x="345" y="272" class="t t-s t-mono" text-anchor="middle">kube-proxy</text>
+<rect x="256" y="292" width="178" height="34" rx="8" class="caja" />
+<text x="345" y="314" class="t t-s t-mono" text-anchor="middle">kubectl</text>
+<text x="345" y="348" class="t t-s t-m" text-anchor="middle">GitHub: Go 98 %</text>
+<text x="345" y="366" class="t t-xs t-m" text-anchor="middle">+ etcd, aparte: Go 96 %</text>
+<rect x="470" y="20" width="200" height="380" rx="12" class="d-sis" />
+<text x="570" y="48" class="t t-b k-sis" text-anchor="middle">Terraform</text>
+<text x="570" y="64" class="t t-xs t-m" text-anchor="middle">INFRAESTRUCTURA COMO CÓDIGO</text>
+<rect x="486" y="82" width="168" height="50" rx="8" class="caja" />
+<text x="570" y="104" class="t t-s t-mono" text-anchor="middle">terraform</text>
+<text x="570" y="122" class="t t-xs t-m" text-anchor="middle">calcula el plan</text>
+<rect x="486" y="170" width="168" height="40" rx="8" class="caja" />
+<text x="570" y="195" class="t t-s t-mono" text-anchor="middle">proveedor A</text>
+<rect x="486" y="226" width="168" height="40" rx="8" class="caja" />
+<text x="570" y="251" class="t t-s t-mono" text-anchor="middle">proveedor B</text>
+<path d="M570 132V170" class="ln" marker-end="url(#f10d4-a)"/>
+<path d="M550 132C530 170 530 220 550 226" class="ln" marker-end="url(#f10d4-a)"/>
+<text x="570" y="290" class="t t-xs t-m" text-anchor="middle">cada proveedor es un</text>
+<text x="570" y="304" class="t t-xs t-m" text-anchor="middle">programa aparte (gRPC)</text>
+<text x="570" y="348" class="t t-s t-m" text-anchor="middle">GitHub: Go 99,7 %</text>
+<rect x="690" y="20" width="190" height="380" rx="12" class="c-red" />
+<text x="785" y="48" class="t t-b k-red" text-anchor="middle">Prometheus</text>
+<text x="785" y="64" class="t t-xs t-m" text-anchor="middle">MÉTRICAS Y ALERTAS</text>
+<rect x="706" y="82" width="158" height="40" rx="8" class="caja" />
+<text x="785" y="107" class="t t-s t-mono" text-anchor="middle">prometheus</text>
+<rect x="706" y="140" width="158" height="40" rx="8" class="caja" />
+<text x="785" y="165" class="t t-s t-mono" text-anchor="middle">alertmanager</text>
+<rect x="706" y="198" width="158" height="40" rx="8" class="caja" />
+<text x="785" y="223" class="t t-s t-mono" text-anchor="middle">node_exporter</text>
+<rect x="706" y="256" width="158" height="40" rx="8" class="caja" stroke-dasharray="5 4"/>
+<text x="785" y="281" class="t t-s" text-anchor="middle">interfaz web (TS)</text>
+<text x="785" y="324" class="t t-s t-m" text-anchor="middle">GitHub: Go 88 %</text>
+<text x="785" y="342" class="t t-xs t-m" text-anchor="middle">TypeScript 9,5 %: la interfaz,</text>
+<text x="785" y="356" class="t t-xs t-m" text-anchor="middle">incrustada en el binario</text>
+</svg></div><figcaption><b>Cuatro proyectos de infraestructura y sus partes.</b> Docker: el cliente <code>docker</code>, el demonio <code>dockerd</code>, <code>containerd</code> y <code>runc</code>. Kubernetes: <code>kube-apiserver</code>, <code>kube-scheduler</code>, <code>kube-controller-manager</code>, <code>kubelet</code>, <code>kube-proxy</code> y <code>kubectl</code>, con <code>etcd</code> como base de datos aparte. Terraform: el programa principal, que calcula el plan, y los proveedores, programas aparte con los que habla por gRPC. Prometheus: el servidor, <code>alertmanager</code>, los exportadores como <code>node_exporter</code> y una interfaz web en TypeScript incrustada en el binario. Los porcentajes son los de GitHub (11 de diciembre de 2026).</figcaption></figure><div class="prose"><p>Los números lo confirman, con un matiz importante. Según GitHub el 11 de diciembre de 2026, el repositorio de Kubernetes es 98,0 % Go, el de Moby (el demonio de Docker) 97,4 % y el de Terraform 99,7 %. El de Prometheus es 88,4 % Go y 9,5 % TypeScript: su interfaz web está escrita en TypeScript y se incrusta en el binario al compilar. <code>runc</code>, el programa que crea cada contenedor, es 67,9 % Go, porque usa también scripts de shell y un poco de C para tocar el núcleo de Linux. Y Grafana, que dibuja los tableros, es 47,7 % Go y 47,2 % TypeScript. Así que la lección no es «todo se escribe en Go»: es que <b>la parte de servicio y de herramienta</b> se escribe en Go, y lo demás (una interfaz web, una pieza que habla con el núcleo) usa lo que le conviene.</p><p>Estas herramientas tienen sus propios cursos: los contenedores y Kubernetes están en <a href="https://aaramirez.github.io/devops/04-contenedores.html" target="_blank" rel="noopener">DevOps, capítulos 4 y 5</a>, y la observabilidad con Prometheus, en el <a href="https://aaramirez.github.io/devops/09-observabilidad.html" target="_blank" rel="noopener">capítulo 9</a>. Aquí solo importa que <b>no son un truco</b>: un servicio como el que acabas de escribir es del mismo tipo que los que mueven una nube.</p></div><div class="lab" id="10-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Mapa de la infraestructura en Go: elige un proyecto conocido y mira sus partes y su lenguaje</h3></div><p class="hint">Elige uno de seis proyectos y mira su repositorio con los lenguajes que lo componen. Después toca cada parte para ver qué hace y si está en Go o en otro lenguaje. Empieza con Kubernetes (todas sus piezas son Go) y compara con Prometheus y Grafana: ahí hay partes en otro lenguaje. Los porcentajes son los de GitHub del 11 de diciembre de 2026.</p><style>
+[id="10-lab-2"] .g10l2-rot{font:700 .7rem var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:4px}
+[id="10-lab-2"] .g10l2-proy button{font-family:var(--f-display);font-size:.84rem}
+[id="10-lab-2"] .g10l2-proy button[aria-pressed="true"]{background:var(--accent);color:var(--paper);border-color:var(--accent)}
+[id="10-lab-2"] .g10l2-que{font:500 .86rem/1.5 var(--f-display);color:var(--ink);margin:0}
+[id="10-lab-2"] .g10l2-barra{display:flex;height:22px;border-radius:6px;overflow:hidden;border:1px solid var(--line);background:var(--paper)}
+[id="10-lab-2"] .g10l2-barra i{display:block;height:100%;min-width:2px}
+[id="10-lab-2"] .g10l2-ley{display:flex;flex-wrap:wrap;gap:6px 14px;font:500 .78rem var(--f-mono);color:var(--muted);margin-top:6px}
+[id="10-lab-2"] .g10l2-ley i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+[id="10-lab-2"] .g10l2-partes{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr));gap:8px}
+[id="10-lab-2"] .g10l2-parte{display:grid;gap:3px;text-align:left;border:1.5px solid var(--line);border-radius:10px;background:var(--card);padding:8px 10px;cursor:pointer;color:var(--ink);font:inherit}
+[id="10-lab-2"] .g10l2-parte b{font:700 .82rem var(--f-mono);font-variant-ligatures:none;overflow-wrap:anywhere}
+[id="10-lab-2"] .g10l2-parte span{font:500 .72rem var(--f-display);color:var(--muted)}
+[id="10-lab-2"] .g10l2-parte[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+[id="10-lab-2"] .g10l2-chip{display:inline-block;font:700 .66rem var(--f-display);letter-spacing:.06em;text-transform:uppercase;padding:1px 7px;border-radius:99px;border:1px solid var(--good);color:var(--good);width:max-content}
+[id="10-lab-2"] .g10l2-chip.g10l2-otro{border-color:var(--warm);color:var(--warm)}
+[id="10-lab-2"] .readout.texto{display:block;line-height:1.55}
+</style>
+<p class="hint">La lista de partes sale de las carpetas y la documentación públicas de cada proyecto; puede cambiar con el tiempo. «Go» en una parte quiere decir que su código principal es Go.</p>
+<div>
+  <span class="g10l2-rot">1. Elige un proyecto</span>
+  <div class="btns g10l2-proy" id="g10l2-proy" role="group" aria-label="Proyecto de infraestructura"></div>
+</div>
+<p class="g10l2-que" id="g10l2-que"></p>
+<div>
+  <span class="g10l2-rot">Lenguajes del repositorio principal</span>
+  <div class="g10l2-barra" id="g10l2-barra" role="img" aria-label="Porcentaje de cada lenguaje en el repositorio"></div>
+  <div class="g10l2-ley" id="g10l2-ley"></div>
+</div>
+<div>
+  <span class="g10l2-rot">2. Toca una parte para ver qué hace</span>
+  <div class="g10l2-partes" id="g10l2-partes" role="group" aria-label="Partes del proyecto"></div>
+</div>
+<div class="readout texto" aria-live="polite"><span id="g10l2-out"></span></div></div><div class="ml"><b>En la práctica</b><p>La página de casos de uso de Go (<code>go.dev/solutions/use-cases</code>) agrupa para qué se usa el lenguaje en cuatro áreas: servicios de nube y de red, herramientas de línea de comandos, desarrollo web, y operaciones (DevOps e ingeniería de confiabilidad de sistemas, SRE, <i>Site Reliability Engineering</i>). Si en tu empresa hay un programa que hace de agente en cada servidor, un recolector de métricas, un cliente de una API (<i>Application Programming Interface</i>, la interfaz que un programa ofrece a otros) o un pequeño servicio que otros equipos consultan, es probable que esté escrito en Go. Y si algún día te piden revisar uno, ahora sabes qué buscar: el módulo, <code>cmd/</code> e <code>internal/</code>, el <code>Dockerfile</code> de varias etapas y un <code>main.go</code> corto.</p></div></section>
+<section><h2>Los frameworks web (Gin, Echo) y la comparación con otros lenguajes</h2><div class="prose"><p>Este capítulo usó solo la biblioteca estándar, y es una elección que muchos equipos de Go hacen. Existen <i>frameworks</i> populares, como <b>Gin</b> y <b>Echo</b>, que añaden un enrutador más rico, validación de entradas y ayudantes para el JSON, y desde Go 1.22 la diferencia con <code>http.ServeMux</code> es menor que antes. La comparación entre ellos, y con los frameworks de otros lenguajes, está en <a href="https://aaramirez.github.io/backend/08-frameworks.html" target="_blank" rel="noopener">Backend y APIs, capítulo 8</a> y no se repite aquí.</p></div></section>
+<section><h2>Cuándo no elegir Go</h2><div class="prose"><p>Un lenguaje bueno para algunas cosas es peor para otras, y decirlo con claridad es parte de conocerlo. Hay tres casos donde Go no es la elección natural.</p><p><b>Interfaces gráficas.</b> Existen bibliotecas, como Fyne y Gio, que dibujan ventanas con Go, pero el ecosistema de interfaces de escritorio y móviles está en los lenguajes y las bibliotecas que cada plataforma trae (en la web, JavaScript y TypeScript). Prometheus y Grafana lo muestran: su interfaz es TypeScript.</p><p><b>Ciencia de datos y aprendizaje automático.</b> Las bibliotecas que se usan a diario (tablas de datos, gráficas, modelos) viven en Python y en R, y Go tiene pocas piezas equivalentes. Lo habitual es entrenar en Python y, si hace falta, servir el modelo con un servicio en Go. Ese terreno está en <a href="https://aaramirez.github.io/ciencia-de-datos/" target="_blank" rel="noopener">Ciencia de datos</a>.</p><p><b>Sistemas sin recolector de basura.</b> Go administra la memoria con un recolector de basura (explicado en <a href="https://aaramirez.github.io/compiladores/13-recoleccion-de-basura.html" target="_blank" rel="noopener">Compiladores, capítulo 13</a>), con pausas muy breves pero no inexistentes. Cuando hace falta control total de la memoria, latencias que no admiten ninguna pausa, o un programa que corre en un microcontrolador diminuto, se usa C, C++ o Rust (en preparación: <a href="https://aaramirez.github.io/rust/temario.html" target="_blank" rel="noopener">Rust</a> es el curso dueño de la memoria sin recolector). Existe TinyGo, una variante pensada para microcontroladores, pero es otra implementación con límites propios.</p></div><figure class="fig fig-esquema" id="10-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 340" style="min-width:740px" role="img" aria-label="Cuándo elegir Go y cuándo otro lenguaje, como un árbol de preguntas. Primera pregunta: ¿el programa es un servicio de red, una herramienta de línea de comandos o infraestructura? Si sí, Go brilla: concurrencia, un solo binario, compilación rápida y una biblioteca estándar de red completa. Si no, hay tres desvíos según lo que necesite. Si necesita ciencia de datos o aprendizaje automático, el ecosistema está en Python y en R. Si necesita una interfaz gráfica de escritorio o móvil, lo habitual es la plataforma propia o la web; Go tiene bibliotecas como Fyne y Gio, pero no es su terreno. Si necesita controlar la memoria sin recolector de basura, por ejemplo en sistemas empotrados, el dueño de esa idea es el curso de Rust.">
+<defs>
+<marker id="f10d5-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker>
+</defs>
+<rect x="250" y="16" width="400" height="60" rx="12" class="d-casa" />
+<text x="450" y="42" class="t t-b k-casa" text-anchor="middle">¿Es un servicio de red, una herramienta</text>
+<text x="450" y="62" class="t t-b k-casa" text-anchor="middle">de línea de comandos o infraestructura?</text>
+<path d="M300 76C260 100 140 100 120 140" class="ln" marker-end="url(#f10d5-a)"/>
+<text x="196" y="108" class="t t-xs t-m" text-anchor="middle">SÍ</text>
+<path d="M400 76C380 110 350 110 340 140" class="ln" marker-end="url(#f10d5-a)"/>
+<path d="M450 76V140" class="ln" marker-end="url(#f10d5-a)"/>
+<path d="M500 76C520 110 620 110 780 140" class="ln" marker-end="url(#f10d5-a)"/>
+<text x="560" y="108" class="t t-xs t-m" text-anchor="middle">NO: ¿QUÉ NECESITA?</text>
+<rect x="20" y="140" width="200" height="150" rx="12" class="c-red" />
+<text x="120" y="168" class="t t-b k-red" text-anchor="middle">Go brilla</text>
+<text x="120" y="192" class="t t-s t-m" text-anchor="middle">concurrencia</text>
+<text x="120" y="210" class="t t-s t-m" text-anchor="middle">un solo binario</text>
+<text x="120" y="228" class="t t-s t-m" text-anchor="middle">compilación rápida</text>
+<text x="120" y="246" class="t t-s t-m" text-anchor="middle">red en la biblioteca</text>
+<text x="120" y="264" class="t t-s t-m" text-anchor="middle">estándar</text>
+<rect x="240" y="140" width="200" height="150" rx="12" class="c-tra" />
+<text x="340" y="168" class="t t-b k-tra" text-anchor="middle">Datos y ML</text>
+<text x="340" y="192" class="t t-s t-m" text-anchor="middle">el ecosistema está</text>
+<text x="340" y="210" class="t t-s t-m" text-anchor="middle">en Python y en R</text>
+<text x="340" y="244" class="t t-s t-m" text-anchor="middle">Curso: Ciencia</text>
+<text x="340" y="262" class="t t-s t-m" text-anchor="middle">de datos</text>
+<rect x="460" y="140" width="200" height="150" rx="12" class="c-enl" />
+<text x="560" y="168" class="t t-b k-enl" text-anchor="middle">Memoria sin recolector</text>
+<text x="560" y="192" class="t t-s t-m" text-anchor="middle">pausas mínimas,</text>
+<text x="560" y="210" class="t t-s t-m" text-anchor="middle">control total, empotrados</text>
+<text x="560" y="244" class="t t-s t-m" text-anchor="middle">Curso: Rust</text>
+<text x="560" y="262" class="t t-s t-m" text-anchor="middle">(en preparación)</text>
+<rect x="680" y="140" width="200" height="150" rx="12" class="c-apl" />
+<text x="780" y="168" class="t t-b k-apl" text-anchor="middle">Interfaz gráfica</text>
+<text x="780" y="192" class="t t-s t-m" text-anchor="middle">de escritorio o móvil</text>
+<text x="780" y="210" class="t t-s t-m" text-anchor="middle">la plataforma o la web</text>
+<text x="780" y="244" class="t t-s t-m" text-anchor="middle">Go tiene Fyne y Gio,</text>
+<text x="780" y="262" class="t t-s t-m" text-anchor="middle">pero no es su terreno</text>
+<text x="450" y="320" class="t t-s t-m" text-anchor="middle">Un lenguaje no se elige por moda: se elige por el problema.</text>
+</svg></div><figcaption><b>Cuándo elegir Go y cuándo otro lenguaje.</b> Un árbol de preguntas. Si el programa es un servicio de red, una herramienta de línea de comandos o infraestructura, Go brilla: concurrencia, un solo binario, compilación rápida y red en la biblioteca estándar. Si no, hay tres desvíos: ciencia de datos y aprendizaje automático (Python y R), memoria sin recolector (Rust) e interfaces gráficas de escritorio o móviles (la plataforma o la web).</figcaption></figure><div class="prose"><p>Hay un cuarto caso, más sutil: <b>un equipo que ya domina otro lenguaje</b> y un problema que ese lenguaje resuelve bien. Cambiar por moda cuesta más de lo que ahorra. Go ganó su lugar por servicios de red, concurrencia y despliegue simple; fuera de ese terreno, la pregunta es qué problema se resuelve mejor, y no qué lenguaje se prefiere.</p></div></section>
+<section><h2>Prompts para generar un servicio en Go de producción</h2><div class="prose"><p>Hoy muchos programadores le piden a una herramienta de inteligencia artificial (IA, <i>artificial intelligence</i>) el primer borrador de un servicio. Con Go funciona bien porque el lenguaje es pequeño y su biblioteca estándar, estable; pero un borrador que compila no es un servicio listo para producción. La diferencia está en cinco cosas que el curso enseñó, y que un buen <i>prompt</i> debe pedir de forma explícita, porque si no, una herramienta de IA suele omitirlas:</p><ol class="steps"><li><span><b>Errores con contexto</b>: cada error que sube se envuelve con <code>fmt.Errorf("…: %w", err)</code> y se compara con <code>errors.Is</code> y <code>errors.As</code> (capítulo 3), nunca se descarta con <code>_</code>.</span></li><li><span><b><code>context</code> en cada llamada que puede tardar</b>, con el plazo que nace de <code>r.Context()</code> (capítulo 7).</span></li><li><span><b>Cierre ordenado</b> con <code>signal.NotifyContext</code> y <code>Shutdown</code> (este capítulo).</span></li><li><span><b>Registros estructurados</b> con <code>log/slog</code>, un par clave-valor por dato, sin <code>fmt.Println</code>.</span></li><li><span><b>Pruebas</b>: por tabla cuando hay varios casos, con <code>httptest</code> y sin depender de servicios ajenos (capítulo 8).</span></li></ol><p>Este es un ejemplo de <i>prompt</i> que las pide todas (puedes adaptarlo). El servicio de este capítulo cumple las cuatro primeras en el código: envuelve los errores, no descarta ninguno (si <code>escribirJSON</code> no logra escribir la respuesta, lo registra con <code>slog</code>), usa <code>context</code>, cierra con orden y registra con <code>slog</code>. Sus pruebas son más sencillas que lo que pide el <i>prompt</i>: usan <code>httptest.NewServer</code> (un servidor real en un puerto libre de tu máquina, sin servicios ajenos) y, salvo la del plazo inválido, que recorre una lista de tres plazos, no son por tabla:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">Escribe un servicio HTTP en Go 1.25 usando solo la biblioteca estándar.</span>
+<span class="ln"></span>
+<span class="ln">Qué hace: GET /estado revisa varios servicios a la vez (una goroutine por</span>
+<span class="ln">servicio, con sync.WaitGroup) y responde un JSON {"data": [...]} con el</span>
+<span class="ln">nombre, el código HTTP, la duración en milisegundos y si respondió 200.</span>
+<span class="ln"></span>
+<span class="ln">Requisitos de producción:</span>
+<span class="ln">- Errores: envuelve cada error con fmt.Errorf y %w; no ignores ningún error.</span>
+<span class="ln">- Context: cada llamada de red recibe un context con plazo, derivado de</span>
+<span class="ln">  r.Context(); un parámetro ?plazo= opcional, validado, entre 1 ms y 10 s.</span>
+<span class="ln">- http.Server con ReadHeaderTimeout; cierre ordenado con</span>
+<span class="ln">  signal.NotifyContext y Server.Shutdown con un máximo de 5 segundos.</span>
+<span class="ln">- Registros: log/slog con pares clave-valor; un registro por petición con</span>
+<span class="ln">  método, ruta, estado y duración, en un middleware.</span>
+<span class="ln">- Respuestas de error en JSON: {"error": {"codigo", "mensaje"}}.</span>
+<span class="ln">- Pruebas: por tabla cuando haya varios casos, con httptest y sin depender</span>
+<span class="ln">  de servicios externos; una prueba del cierre.</span>
+<span class="ln">- Nada de dependencias externas ni variables globales mutables.</span>
+<span class="ln">Dame primero la estructura de carpetas y después cada archivo.</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Un prompt bueno no reemplaza la revisión. Lo que sale se trata como el código de una persona nueva en el equipo: se <b>compila</b>, se pasa por <code>gofmt -l .</code>, <code>go vet ./...</code> y <code>go test ./...</code> (y <code>-race</code>, del <a href="https://aaramirez.github.io/go/07-context-y-sincronizacion.html" target="_blank" rel="noopener">capítulo 7</a>), y se <b>verifica que cada función y cada opción exista</b> con <code>go doc</code>: las herramientas de IA a veces inventan un método que parece plausible. Y se pregunta de cada pieza lo que se preguntó en este curso: ¿qué pasa si el servicio de abajo se demora?, ¿qué pasa si llega una señal de parada a mitad de una petición?, ¿quién cancela esta goroutine?</p></div></section>
+<section><h2>Lo que te llevas</h2><div class="prose"><p><b>Elegir Go cuando el problema es red, concurrencia y despliegue simple.</b> El problema era que el verificador de Gonzalo respondiera a cualquiera, por la red y a cualquier hora, y ahora lo hace: un servicio con la biblioteca estándar (<code>net/http</code>, <code>encoding/json</code>, <code>log/slog</code>), un <code>context</code> con plazo en cada petición, cinco goroutines por consulta y un cierre ordenado que deja terminar lo que está en curso. Es el mismo tipo de programa que Docker, Kubernetes, Terraform y Prometheus: servicios de red concurrentes, entregados como binarios. Con <code>flag</code>, o con Cobra cuando hay subcomandos, se hacen herramientas de línea de comandos que se copian a cualquier máquina. Y Go no es la respuesta a todo: para una interfaz gráfica, para ciencia de datos o para memoria sin recolector, hay mejores elecciones. Lo que se aprendió en el curso (errores como valores, interfaces pequeñas, goroutines y canales, <code>context</code>, pruebas, un solo binario) sirve para decidir con criterio cuándo usarlo.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué tres paquetes de la biblioteca estándar bastan para un servicio JSON con registros?</summary><p><code>net/http</code> (servidor y enrutador), <code>encoding/json</code> (struct a JSON y al revés) y <code>log/slog</code> (registros estructurados). El servicio del capítulo no usa ninguna dependencia externa.</p></details><details><summary>¿Qué diferencia hay entre el patrón <code>"/estado"</code> y <code>"GET /estado"</code> en <code>http.ServeMux</code>?</summary><p>Desde Go 1.22, un patrón con método solo atiende ese método (los demás reciben 405 con la cabecera <code>Allow</code>); sin método, atiende cualquiera.</p></details><details><summary>¿Por qué el servicio responde 200 aunque <code>envios</code> esté caído?</summary><p>Porque el 200 dice que la revisión se hizo; el estado de cada servicio va en cada entrada de <code>data</code> (<code>ok</code>). Es una decisión de diseño: otra opción es responder 503 si alguno falla, para que un monitor lo vea solo con el código.</p></details><details><summary>¿Qué hace el cierre ordenado y por qué importa?</summary><p>Con <code>signal.NotifyContext</code> la señal de parada cancela un contexto, y <code>Server.Shutdown</code> deja de aceptar conexiones nuevas y espera (hasta un máximo) a que terminen las peticiones en curso. Evita cortar a medias lo que se estaba atendiendo, por ejemplo en un despliegue.</p></details><details><summary>¿Para qué sirve un <i>middleware</i> de registro y cómo se escribe?</summary><p>Es una función que recibe un manejador y devuelve otro que lo envuelve: llama al original y, al terminar, anota con <code>slog</code> el método, la ruta, el estado y la duración. Se escribe una vez y vale para todas las rutas.</p></details><details><summary>¿Cuándo basta <code>flag</code> y cuándo conviene Cobra?</summary><p><code>flag</code> basta cuando el programa hace una sola cosa, con opciones planas. Cobra (una dependencia de terceros) conviene cuando hay subcomandos, con opciones y ayuda propias de cada uno, como <code>kubectl get pods</code>.</p></details><details><summary>¿Por qué Docker, Kubernetes, Terraform y Prometheus están escritos en Go, y qué parte no?</summary><p>Son servicios de red concurrentes que se distribuyen como binarios y los escriben equipos grandes; Go se diseñó para eso. No todo es Go: la interfaz web de Prometheus es TypeScript, y <code>runc</code> usa shell y algo de C.</p></details><details><summary>Menciona tres casos en que no elegirías Go y qué usarías.</summary><p>Interfaces gráficas (la plataforma o la web); ciencia de datos y aprendizaje automático (Python y R); memoria sin recolector de basura, como empotrados o latencias muy estrictas (Rust, C o C++).</p></details><details><summary>¿Qué cinco cosas pedirías en un <i>prompt</i> para un servicio de producción en Go?</summary><p>Errores envueltos con contexto, <code>context</code> con plazo en cada llamada, cierre ordenado, registros estructurados y pruebas (por tabla, con <code>httptest</code>). Y después revisar el resultado: compilarlo, <code>go vet</code>, <code>go test</code> y comprobar con <code>go doc</code> que lo que usa exista.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Para qué sirven los <code>ReadTimeout</code>, <code>WriteTimeout</code> e <code>IdleTimeout</code> de <code>http.Server</code>, además de <code>ReadHeaderTimeout</code>, y qué riesgo evitan?<small>Pista: busca «Go http server timeouts» y «Slowloris».</small></li><li>¿Cómo se agregan métricas al servicio para que Prometheus las recoja, y qué es un endpoint <code>/metrics</code>?<small>Pista: busca «prometheus client_golang instrumenting HTTP».</small></li><li>¿Qué es OpenTelemetry y cómo se agrega una traza a cada petición?<small>Pista: busca «OpenTelemetry Go instrumentation» y relaciona con el traceId de los errores de los cursos.</small></li><li>¿Qué es gRPC y por qué se usa tanto entre servicios escritos en Go?<small>Pista: busca «gRPC Go quickstart» y «Protocol Buffers».</small></li><li>¿Qué cambia entre un servicio que reinicia el orquestador y un <code>Shutdown</code> bien hecho cuando hay muchas réplicas y balanceadores delante?<small>Pista: busca «Kubernetes graceful shutdown preStop SIGTERM».</small></li><li>¿Qué es la limitación de tasa (<i>rate limiting</i>) y cómo se pondría un límite de peticiones por segundo al servicio con <code>golang.org/x/time/rate</code>?<small>Pista: busca «Go rate limiting middleware x/time/rate».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://go.dev/blog/routing-enhancements" target="_blank" rel="noopener">Routing Enhancements for Go 1.22 <small>el blog de Go explica los patrones con método y comodines de <code>http.ServeMux</code>, en inglés</small></a><a class="vid" href="https://go.dev/blog/slog" target="_blank" rel="noopener">Structured Logging with slog <small>la presentación de <code>log/slog</code> en el blog de Go, en inglés</small></a><a class="vid" href="https://go.dev/solutions/use-cases" target="_blank" rel="noopener">Go use cases <small>las áreas donde se usa Go según su sitio oficial, en inglés</small></a><a class="vid" href="https://go.dev/talks/2012/splash.article" target="_blank" rel="noopener">Go at Google: Language Design in the Service of Software Engineering <small>el artículo de Rob Pike sobre por qué Go es como es, en inglés</small></a><a class="vid" href="https://github.com/spf13/cobra" target="_blank" rel="noopener">Cobra <small>la biblioteca para subcomandos, con su guía de uso, en inglés</small></a><a class="vid" href="https://pkg.go.dev/net/http" target="_blank" rel="noopener">Package http <small>la documentación de <code>net/http</code>, en inglés</small></a><a class="vid" href="https://pkg.go.dev/net/http#Server.Shutdown" target="_blank" rel="noopener">Graceful shutdown de un servidor HTTP <small>la documentación de <code>Server.Shutdown</code>, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="10-lab-1"]');
+  const $=s=>raiz.querySelector(s);
+  const SERV=[['pedidos',120],['pagos',250],['inventario',80],['envios',200],['notificaciones',900]];
+  const PUERTOS={pedidos:8000,pagos:8201,inventario:8202,envios:8203,notificaciones:8204};
+  const pet=$('#g10l1-pet'),plz=$('#g10l1-plazo'),vel=$('#g10l1-vel');
+  const ns='http://www.w3.org/2000/svg';
+  const el=(n,a,t)=>{const e=document.createElementNS(ns,n);for(const k in a)e.setAttribute(k,a[k]);if(t!=null)e.textContent=t;return e;};
+  let raf=0,t0=0,sim=null;
+  const msg=t=>{$('#g10l1-out').textContent=t;};
+  function plazoMs(){return pet.value==='estado'?2000:parseInt(plz.value,10);}
+  function pedidoTexto(){
+    const v=pet.value;
+    if(v==='estado')return 'GET /estado HTTP/1.1\nHost: 127.0.0.1:8300';
+    if(v==='plazo')return 'GET /estado?plazo='+plz.value+'ms HTTP/1.1\nHost: 127.0.0.1:8300';
+    if(v==='mal')return 'GET /estado?plazo=mucho HTTP/1.1\nHost: 127.0.0.1:8300';
+    if(v==='nada')return 'GET /nada HTTP/1.1\nHost: 127.0.0.1:8300';
+    return 'POST /estado HTTP/1.1\nHost: 127.0.0.1:8300';
+  }
+  // Calcula lo que pasa, con las reglas del servicio real.
+  function simular(){
+    const v=pet.value,P=plazoMs();
+    if(v==='mal')return {tipo:'texto',codigo:400,ms:0,ruta:'/estado',metodo:'GET',
+      cuerpo:'Content-Type: application/json\n\n{"error":{"codigo":"plazo-invalido","mensaje":"el plazo \\"mucho\\" no sirve: use una duración entre 1ms y 10s, como 500ms"}}',
+      expl:'El manejador valida el parámetro antes de hacer nada: «mucho» no es una duración, así que responde 400 con el sobre de error de los cursos ({"error": {"codigo", "mensaje"}}) y no lanza ninguna revisión. El registro anota estado=400 y 0 ms.'};
+    if(v==='nada')return {tipo:'texto',codigo:404,ms:0,ruta:'/nada',metodo:'GET',
+      cuerpo:'Content-Type: text/plain; charset=utf-8\nX-Content-Type-Options: nosniff\n\n404 page not found',
+      expl:'El enrutador no tiene ningún patrón para /nada y responde él mismo 404, sin llegar al manejador. Es el comportamiento por omisión de http.ServeMux; el registro de peticiones, que envuelve a todo el enrutador, igual lo anota.'};
+    if(v==='post')return {tipo:'texto',codigo:405,ms:0,ruta:'/estado',metodo:'POST',
+      cuerpo:'Allow: GET, HEAD\nContent-Type: text/plain; charset=utf-8\nX-Content-Type-Options: nosniff\n\nMethod Not Allowed',
+      expl:'El patrón registrado es «GET /estado»: la ruta existe pero con otro método. Desde Go 1.22 el enrutador distingue los métodos y responde solo 405 con la cabecera Allow, que dice cuáles sí acepta (GET, y HEAD que va con él).'};
+    const res=SERV.map(([n,d])=>{
+      const ok=d+1<=P;
+      if(!ok)return {n:n,estado:0,dur:P+10,venc:true,cod:0,d:d};
+      const cod=n==='envios'?503:200;
+      return {n:n,estado:cod,dur:d+1,venc:false,cod:cod,d:d};
+    });
+    const todos=res.every(r=>!r.venc);
+    const ms=todos?Math.max(...res.map(r=>r.dur)):P+10;
+    return {tipo:'estado',codigo:200,ms:ms,res:res,P:P,ruta:'/estado',metodo:'GET'};
+  }
+  function cuerpoJSON(s){
+    const l=s.res.map(r=>{
+      let o='{"servicio":"'+r.n+'","estado":'+r.estado+',"duracionMs":'+r.dur+',"ok":'+(r.estado===200);
+      if(r.venc)o+=',"error":"Get \\"http://127.0.0.1:'+PUERTOS[r.n]+'/salud/lista\\": context deadline exceeded"';
+      return '  '+o+'}';
+    });
+    return 'Content-Type: application/json\n\n{"data":[\n'+l.join(',\n')+'\n]}';
+  }
+  function dibujar(s,t){
+    const svg=$('#g10l1-svg');svg.textContent='';
+    const P=s?s.P:plazoMs(),max=2000,x0=106,w=200;
+    const X=ms=>x0+Math.min(ms,max)/max*w;
+    SERV.forEach(([n,d],i)=>{
+      const y=10+i*30;
+      svg.appendChild(el('text',{x:x0-6,y:y+14,'text-anchor':'end','class':'g10l1-n'},n));
+      svg.appendChild(el('rect',{x:x0,y:y,width:w,height:20,rx:3,'class':'g10l1-fondo'}));
+      if(s&&s.tipo==='estado'){
+        const r=s.res[i];
+        const fin=r.venc?P:r.d;
+        const hasta=Math.min(t,fin);
+        const termino=t>=fin;
+        let cl='g10l1-b';
+        if(termino)cl+=r.venc?' g10l1-venc':(r.cod===503?' g10l1-503':' g10l1-ok');
+        if(hasta>0)svg.appendChild(el('rect',{x:x0,y:y,width:Math.max(2,X(hasta)-x0),height:20,rx:3,'class':cl}));
+      }
+    });
+    svg.appendChild(el('line',{x1:X(P),x2:X(P),y1:4,y2:162,'class':'g10l1-plazo'}));
+    svg.appendChild(el('text',{x:X(P),y:176,'text-anchor':P>1700?'end':'middle'},'plazo '+P+' ms'));
+    svg.appendChild(el('line',{x1:x0,x2:x0+w,y1:184,y2:184,'class':'g10l1-eje'}));
+    [0,500,1000,1500,2000].forEach(m=>svg.appendChild(el('text',{x:X(m),y:199,'text-anchor':m===2000?'end':'middle'},m+'')));
+    svg.appendChild(el('text',{x:x0,y:216,'text-anchor':'start'},'tiempo, en milisegundos'));
+  }
+  function mostrarRespuesta(s){
+    const est=$('#g10l1-est');
+    est.textContent=s.codigo+' '+({200:'OK',400:'Bad Request',404:'Not Found',405:'Method Not Allowed'}[s.codigo]);
+    est.className='g10l1-est '+(s.codigo===200?'g10l1-b200':'g10l1-b4');
+    $('#g10l1-lat').textContent=' · tardó ≈ '+s.ms+' ms';
+    $('#g10l1-res').textContent=s.tipo==='estado'?cuerpoJSON(s):s.cuerpo;
+    $('#g10l1-log').textContent='level=INFO msg=peticion metodo='+s.metodo+' ruta='+s.ruta+' estado='+s.codigo+' duracionMs='+s.ms;
+    if(s.tipo==='estado'){
+      const bien=s.res.filter(r=>r.estado===200).length,venc=s.res.filter(r=>r.venc).map(r=>r.n);
+      const t503=s.res.filter(r=>r.estado===503).map(r=>r.n);
+      let t='El servicio respondió 200 aunque no todos los servicios están bien: el 200 dice que la revisión se hizo, y cada entrada de data dice cómo está cada servicio ('+bien+' de 5 en pie). ';
+      if(t503.length)t+=t503.join(' y ')+' respondió 503 (llegó al servicio, pero no a su base de datos). ';
+      if(venc.length)t+='Vencieron el plazo de '+s.P+' ms: '+venc.join(', ')+'. ';
+      else t+='Todas las revisiones terminaron antes del plazo, y la respuesta tardó lo que tarda la más lenta: ≈ '+s.ms+' ms, no la suma de las cinco (≈ 1,55 s). ';
+      if(venc.length)t+='Las revisiones corrieron a la vez y se cortaron juntas: la respuesta tarda ≈ '+s.ms+' ms, el plazo más unos milisegundos. ';
+      msg(t);
+    }else msg(s.expl);
+  }
+  function parar(){cancelAnimationFrame(raf);raf=0;}
+  function reiniciar(){
+    parar();sim=null;
+    $('#g10l1-req').textContent=pedidoTexto();
+    $('#g10l1-est').textContent='—';$('#g10l1-est').className='g10l1-est';$('#g10l1-lat').textContent='';
+    $('#g10l1-res').textContent='';$('#g10l1-log').textContent='';
+    dibujar(null,0);
+    msg('Elige una petición y pulsa «Enviar la petición». Empieza con GET /estado y mira cómo las cinco barras corren a la vez: la respuesta llega cuando termina la más lenta.');
+  }
+  function enviar(){
+    parar();
+    $('#g10l1-req').textContent=pedidoTexto();
+    sim=simular();
+    $('#g10l1-res').textContent='';$('#g10l1-log').textContent='';
+    $('#g10l1-est').textContent='…';$('#g10l1-est').className='g10l1-est';$('#g10l1-lat').textContent='';
+    if(sim.tipo!=='estado'){dibujar(null,0);mostrarRespuesta(sim);return;}
+    msg('Las cinco revisiones corren a la vez…');
+    const v=parseFloat(vel.value);
+    t0=performance.now();
+    const paso=ahora=>{
+      const t=(ahora-t0)*v;
+      dibujar(sim,Math.min(t,sim.ms));
+      if(t>=sim.ms){raf=0;mostrarRespuesta(sim);return;}
+      raf=requestAnimationFrame(paso);
+    };
+    raf=requestAnimationFrame(paso);
+  }
+  plz.addEventListener('input',()=>{$('#g10l1-plazo-o').textContent=plz.value+' ms';if(pet.value==='plazo')reiniciar();});
+  pet.addEventListener('change',()=>{plz.disabled=pet.value!=='plazo';reiniciar();});
+  $('#g10l1-enviar').addEventListener('click',enviar);
+  $('#g10l1-reiniciar').addEventListener('click',reiniciar);
+  plz.disabled=true;
+  reiniciar();
+})();
+</script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="10-lab-2"]');
+  const $=s=>raiz.querySelector(s);
+  const P=[
+    {id:'k8s',n:'Kubernetes',repo:'kubernetes/kubernetes',que:'Orquesta contenedores en muchas máquinas: decide dónde corre cada uno y los mantiene vivos.',
+     len:[['Go',98.0],['Shell',1.8],['otros',0.2]],
+     por:'Cada pieza es un servicio de red que habla con las demás por una API, y tiene que atender miles de conexiones a la vez: justo lo que Go ofrece con goroutines y net/http. Todas salen como un binario por componente.',
+     partes:[
+      ['kube-apiserver','Go','La puerta de entrada: recibe cada orden (crear, cambiar o borrar algo) por una API HTTP y guarda el estado del clúster en etcd. Vive en la carpeta cmd/ del repositorio.'],
+      ['etcd','Go','La base de datos de pares clave-valor donde se guarda el estado. Es un proyecto aparte (etcd-io/etcd), Go en un 95,8 %.'],
+      ['kube-scheduler','Go','Decide en qué máquina (nodo) corre cada contenedor nuevo, según los recursos libres.'],
+      ['kube-controller-manager','Go','Un conjunto de bucles que comparan lo que quieres (3 réplicas) con lo que hay (2) y corrigen la diferencia.'],
+      ['kubelet','Go','El agente que corre en cada nodo: arranca los contenedores que le tocan y reporta su estado.'],
+      ['kube-proxy','Go','Mantiene las reglas de red de cada nodo para que un Service llegue al contenedor correcto.'],
+      ['kubectl','Go','La herramienta de línea de comandos que usa una persona. Está hecha con Cobra, la biblioteca de subcomandos del capítulo.']]},
+    {id:'docker',n:'Docker (Moby)',repo:'moby/moby',que:'Empaqueta y corre programas en contenedores: la herramienta que popularizó la idea.',
+     len:[['Go',97.4],['Shell',1.3],['Dockerfile',0.4],['otros',0.9]],
+     por:'El demonio coordina muchas tareas de red y de disco a la vez, y se distribuye como binarios que se copian a cualquier servidor Linux, sin instalar un intérprete.',
+     partes:[
+      ['docker (cliente)','Go','La línea de comandos que escribes (docker run, docker build). Está en el repositorio docker/cli: Go en un 89,9 %.'],
+      ['dockerd','Go','El demonio que recibe las órdenes del cliente y administra imágenes, redes y volúmenes. Es el repositorio moby/moby.'],
+      ['containerd','Go','El ejecutor de contenedores de nivel intermedio: descarga imágenes y supervisa los contenedores. Repositorio containerd/containerd: Go en un 97,8 %.'],
+      ['runc','Go','El programa que de verdad crea cada contenedor con las funciones del núcleo de Linux. Es Go en un 67,9 %: usa también scripts de shell (27,5 %) y un poco de C (3,4 %) para tocar el núcleo.']]},
+    {id:'tf',n:'Terraform',repo:'hashicorp/terraform',que:'Describe la infraestructura (servidores, redes, bases de datos) en archivos y calcula qué hay que crear o cambiar para que coincida.',
+     len:[['Go',99.7],['HCL',0.2],['otros',0.1]],
+     por:'Un solo binario sin dependencias que se baja en cualquier máquina de un equipo o de un sistema de integración continua, y que habla con las API de muchos proveedores a la vez.',
+     partes:[
+      ['terraform (núcleo)','Go','El programa que lee la configuración, construye el grafo de dependencias, calcula el plan y lo aplica.'],
+      ['proveedores (providers)','Go','Programas aparte, uno por plataforma (una nube, un servicio de DNS…). El núcleo habla con ellos por gRPC; los que se escriben con el SDK oficial están en Go.'],
+      ['OpenTofu','Go','Una bifurcación del proyecto, también en Go (91,4 % en su repositorio). Existe como ejemplo de que el lenguaje no ata a un solo dueño.'],
+      ['archivos .tf (HCL)','Otro','El lenguaje de configuración que escribe el usuario: no es Go, es un formato declarativo propio (HCL).']]},
+    {id:'prom',n:'Prometheus',repo:'prometheus/prometheus',que:'Recoge métricas de tus servicios cada pocos segundos, las guarda y lanza alertas.',
+     len:[['Go',88.4],['TypeScript',9.5],['otros',2.1]],
+     por:'Un servidor que consulta cientos de servicios a la vez (una goroutine por objetivo) y se despliega como un solo binario. Cómo se usa para la observabilidad está en DevOps, capítulo 9.',
+     partes:[
+      ['prometheus (servidor)','Go','Consulta las métricas de cada servicio, las guarda en su base de series de tiempo y evalúa las reglas.'],
+      ['alertmanager','Go','Recibe las alertas, las agrupa y las envía por correo o mensajería. Repositorio: Go en un 87,6 %; la interfaz usa también Elm (8,4 %).'],
+      ['node_exporter','Go','Un pequeño programa que se instala en cada máquina y expone sus métricas (CPU, memoria, disco) para que Prometheus las recoja.'],
+      ['interfaz web','Otro','Está escrita en TypeScript (9,5 % del repositorio) y se incrusta en el binario de Go al compilar: el usuario descarga un solo archivo.']]},
+    {id:'graf',n:'Grafana',repo:'grafana/grafana',que:'Dibuja tableros con métricas, registros y trazas de muchas fuentes.',
+     len:[['Go',47.7],['TypeScript',47.2],['otros',5.1]],
+     por:'Un contraejemplo útil: el servidor es Go (datos, usuarios, alertas) pero casi la mitad del código es TypeScript, porque lo que dibuja el tablero es una aplicación web. Go no es todo el proyecto.',
+     partes:[
+      ['servidor (backend)','Go','Atiende la API, la autenticación, las fuentes de datos y las alertas.'],
+      ['interfaz de tableros (frontend)','Otro','Una aplicación web en TypeScript que corre en el navegador: Go no es la herramienta para eso.']]},
+    {id:'caddy',n:'Caddy',repo:'caddyserver/caddy',que:'Un servidor web con HTTPS automático: obtiene y renueva solo los certificados.',
+     len:[['Go',98.6],['HTML',1.4]],
+     por:'Es el ejemplo de la biblioteca estándar de red llevada lejos: un servidor completo, un binario sin dependencias, configurable por API.',
+     partes:[
+      ['caddy','Go','El servidor entero, en un solo binario: sirve archivos, hace de proxy inverso y gestiona los certificados.']]}];
+  const COL={Go:'var(--accent)',TypeScript:'var(--warm)',Shell:'var(--muted)',HCL:'var(--good)',Dockerfile:'var(--line)',HTML:'var(--good)',otros:'var(--line)'};
+  const low=t=>t.charAt(0).toLowerCase()+t.slice(1);
+  const fmt=n=>String(n).replace('.',',')+' %';
+  let cur=0,sel=-1;
+  const cont=$('#g10l2-proy');
+  P.forEach((p,i)=>{
+    const b=document.createElement('button');b.type='button';b.textContent=p.n;b.setAttribute('aria-pressed',i===0?'true':'false');
+    b.addEventListener('click',()=>{cur=i;sel=-1;pintar();});
+    cont.appendChild(b);
+  });
+  function pintar(){
+    const p=P[cur];
+    [...cont.children].forEach((b,i)=>b.setAttribute('aria-pressed',i===cur?'true':'false'));
+    $('#g10l2-que').textContent=p.n+': '+low(p.que);
+    const barra=$('#g10l2-barra'),ley=$('#g10l2-ley');barra.textContent='';ley.textContent='';
+    p.len.forEach(([l,v])=>{
+      const i=document.createElement('i');i.style.width=v+'%';i.style.background=COL[l]||'var(--line)';i.title=l+' '+fmt(v);barra.appendChild(i);
+      const s=document.createElement('span');const c=document.createElement('i');c.style.background=COL[l]||'var(--line)';
+      s.appendChild(c);s.appendChild(document.createTextNode(l+' '+fmt(v)));ley.appendChild(s);
+    });
+    barra.setAttribute('aria-label','Lenguajes de '+p.repo+': '+p.len.map(([l,v])=>l+' '+fmt(v)).join(', '));
+    const cp=$('#g10l2-partes');cp.textContent='';
+    p.partes.forEach(([n,l,d],i)=>{
+      const b=document.createElement('button');b.type='button';b.className='g10l2-parte';b.setAttribute('aria-pressed',i===sel?'true':'false');
+      const t=document.createElement('b');t.textContent=n;
+      const c=document.createElement('span');c.className='g10l2-chip'+(l==='Go'?'':' g10l2-otro');c.textContent=l==='Go'?'Go':'otro lenguaje';
+      b.appendChild(t);b.appendChild(c);
+      b.addEventListener('click',()=>{sel=i;pintar();});
+      cp.appendChild(b);
+    });
+    const goPartes=p.partes.filter(x=>x[1]==='Go').length;
+    $('#g10l2-out').textContent=sel>=0
+      ? p.partes[sel][0]+': '+low(p.partes[sel][2])
+      : p.n+' tiene '+p.partes.length+' parte'+(p.partes.length>1?'s':'')+' en la lista, '+goPartes+' en Go. Por qué encaja Go: '+p.por;
+  }
+  pintar();
+})();
+</script>
+</body>
+</html>
