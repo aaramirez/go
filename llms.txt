@@ -1,0 +1,30 @@
+# Go
+
+> Go, el lenguaje que Google diseñó para servicios de red e infraestructura: simple a propósito, con errores como valores, interfaces implícitas y concurrencia con goroutines y canales, explicada con animaciones.
+
+Curso visual e interactivo de Alexander A. Ramírez M., con licencia CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/deed.es). Sitio: https://aaramirez.github.io/go/
+
+Cada página tiene su versión en Markdown (el mismo nombre con .md). El curso entero en un solo archivo: https://aaramirez.github.io/go/curso-completo.md
+
+## Tabla de contenido
+
+- [Tabla de contenido](https://aaramirez.github.io/go/temario.md)
+
+## Parte 1 · Un lenguaje simple a propósito
+
+- [01. Por qué Go](https://aaramirez.github.io/go/01-por-que-go.md)
+- [02. El lenguaje](https://aaramirez.github.io/go/02-el-lenguaje.md)
+- [03. Errores como valores](https://aaramirez.github.io/go/03-errores-como-valores.md)
+- [04. Interfaces y genéricos](https://aaramirez.github.io/go/04-interfaces-y-genericos.md)
+
+## Parte 2 · Concurrencia
+
+- [05. Goroutines](https://aaramirez.github.io/go/05-goroutines.md)
+- [06. Canales y select](https://aaramirez.github.io/go/06-canales-y-select.md)
+- [07. Context y sincronización](https://aaramirez.github.io/go/07-context-y-sincronizacion.md)
+
+## Parte 3 · En producción
+
+- [08. Pruebas y benchmarks](https://aaramirez.github.io/go/08-pruebas-y-benchmarks.md)
+- [09. Herramientas y binarios](https://aaramirez.github.io/go/09-herramientas.md)
+- [10. Dónde brilla](https://aaramirez.github.io/go/10-donde-brilla.md)
